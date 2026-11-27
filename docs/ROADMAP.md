@@ -191,12 +191,12 @@ they finish, and a follow-up can use an earlier result without leaking another u
 Done when: the chat shows the source of every number, a receipt verifies offline, and a replay of
 an unchanged request reproduces its outputs.
 
-## Phase 11 — Plans people can see and control  ⬜
+## Phase 11 — Plans people can see and control  ✅
 
 | Item | Status | Notes |
 |---|---|---|
-| Preview before running | ⬜ | show tools, files, approvals needed and expected cost; the user edits, approves or cancels |
-| Saved workflows | ⬜ | a good plan is saved, reviewed by an admin and rerun without calling the LLM: deterministic, cheaper, more reliable over time |
+| Preview before running | ✅ | `orchestrator/plans.py`, `preview` on `POST /requests`, `POST /requests/{id}/run` and `/cancel`, chat "Preview the plan first": steps, tools, files read and changed, approvals, expected time and cost, computed by code; untick steps (dependents follow) or edit inputs; routed and authorized again at run time, never re-planned. Verified live with Groq: an edit pointing a read at another user's folder was refused at run time |
+| Saved workflows | ✅ | `orchestrator/workflows.py`, `/workflows` endpoints, chat "Save as workflow" and the rail list: saved from a fully successful request, reviewed by an admin other than the author, rerun with no planner and no answer writer under the runner's permissions, typed parameters, SQLite storage, `workflow_sha256` on receipts. Verified live: the saved Groq plan reran in 0.8 s against 3.1 s for the original, with the same figure |
 
 ## Phase 12 — Policy you can test  ⬜
 

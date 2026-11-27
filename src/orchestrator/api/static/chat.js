@@ -149,6 +149,7 @@ async function signIn(key) {
   $("signin").hidden = true;
   await loadCapabilities();
   resetConversation();
+  loadWorkflows();
   $("workspace").hidden = false;
   autosize();
   $("text").focus();
@@ -183,6 +184,8 @@ function signOut(message) {
   state.key = state.me = null;
   storeSet(null);
   resetConversation();
+  $("workflows").replaceChildren();
+  $("workflows-empty").hidden = false;
   $("who").hidden = $("signout").hidden = $("new-conversation-top").hidden = true;
   $("workspace").hidden = true;
   $("signin").hidden = false;
@@ -255,6 +258,8 @@ function outcome(record) {
       if (partial) return ["warn", "Partly completed", "some steps did not finish"];
       return ["ok", record.answer ? "Answered" : "Completed", ""];
     case "awaiting_approval": return ["warn", "Waiting for approval", ""];
+    case "previewed": return ["warn", "Plan ready", "nothing has run yet"];
+    case "cancelled": return ["bad", "Cancelled", "nothing ran"];
     case "failed": return ["bad", "Failed", "no step succeeded"];
     case "rejected": return ["bad", "Couldn't run this", ""];
     default: return ["run", humanize(record.state), ""];
@@ -601,6 +606,9 @@ function tracePanel(record) {
   if (record.plan && record.report && (record.state === "completed" || record.state === "failed")) {
     panel.append(replayControl(record.request_id));
   }
+  const saveable = record.state === "completed" && record.report && record.report.status === "succeeded"
+    && record.plan && !record.workflow && !(record.context || []).length && record.user_id === state.me.user_id;
+  if (saveable) panel.append(saveControl(record));
   return panel;
 }
 
@@ -654,6 +662,18 @@ async function renderRecord(turn, record, status) {
     main.append(el("div", { class: "callout bad" }, el("strong", { text: plainError(record.error) }),
       el("p", { text: [can || "", "Try rephrasing, or ask about an uploaded file or the web."].filter(Boolean).join(" ") })));
   }
+  if (record.state === "previewed") {
+    main.append(previewCard(turn, record));
+    reply.classList.add("single");
+    reply.append(main);
+    return;
+  }
+  if (record.workflow) {
+    const ran = !["rejected", "cancelled"].includes(record.state);
+    main.append(el("p", { class: "note-line", text: ran
+      ? `Saved workflow “${record.workflow.name}”: the reviewed steps ran again, with no LLM call.`
+      : `Saved workflow “${record.workflow.name}”: nothing ran.` }));
+  }
   const figure = record.code ? null : headlineFigure(record, anchor);
   if (figure) main.append(figure);
   if (record.code) {
@@ -690,6 +710,229 @@ async function renderRecord(turn, record, status) {
   else {
     reply.classList.add("single");
     if (record.receipt) main.append(el("div", { class: "panel" }, receiptBlock(record.receipt)));
+  }
+}
+
+// ------------------------------------------------------------------ preview: check the plan before it runs
+
+// What the plan will do, computed by the server from the routed, permission-checked plan. The user
+// can untick steps (anything using their result goes too) and change inputs; the server routes and
+// checks permissions again when it runs, so an edit can never do more than the user may.
+function previewCard(turn, record) {
+  const p = record.preview || { steps: [], reads: [], writes: [], approvals: [], notes: [] };
+  const tasks = new Map(((record.plan && record.plan.tasks) || []).map((t) => [t.task_id, t]));
+  const facts = [plural(p.steps.length, "step"), p.expected_ms ? `about ${seconds(p.expected_ms)}` : "",
+    p.approvals.length ? `${p.approvals.length} need${p.approvals.length === 1 ? "s" : ""} approval` : "",
+    p.cost ? `${p.cost} cost units` : ""].filter(Boolean).join(" · ");
+  const card = el("section", { class: "plan-preview", "aria-label": "Plan preview" },
+    el("h3", { text: "Check the plan before it runs" }),
+    el("p", { class: "note-line", text: `${facts}. Untick a step to leave it out (steps that use its result go too), or open its inputs to change them. Permissions are checked again when it runs.` }));
+  const file = (r) => r.replace(/^file:/, "") || "the file list";
+  if (p.reads.length || p.writes.length) {
+    const dl = el("dl", { class: "plan-facts" });
+    if (p.reads.length) dl.append(el("dt", { text: "Reads" }), el("dd", { text: p.reads.map(file).join(", ") }));
+    if (p.writes.length) dl.append(el("dt", { text: "Changes" }), el("dd", { text: p.writes.map(file).join(", ") }));
+    card.append(dl);
+  }
+  if (p.notes.length) card.append(el("div", { class: "callout" }, el("strong", { text: "Not in this plan" }), el("ul", {}, ...p.notes.map((n) => el("li", { text: n })))));
+
+  const rows = new Map();
+  const list = el("ol", { class: "plan-steps" });
+  for (const s of p.steps) {
+    const task = tasks.get(s.task_id) || { inputs: {} };
+    const box = el("input", { type: "checkbox", "aria-label": `Include ${s.description || s.task_id}` });
+    box.checked = true;
+    const where = s.resource ? file(s.resource) : s.resource_pending ? "file decided by an earlier step" : "";
+    const meta = [toolWords(s.tool_id, s.operation) || s.tool_name, where, s.depends_on.length ? `after ${s.depends_on.join(", ")}` : "",
+      s.expected_ms ? `about ${seconds(s.expected_ms)}` : ""].filter(Boolean).join(" · ");
+    const area = el("textarea", { class: "inputs-edit", spellcheck: "false", "aria-label": `Inputs of ${s.task_id} (JSON)` });
+    area.value = JSON.stringify(task.inputs, null, 2);
+    area.rows = Math.min(14, area.value.split("\n").length + 1);
+    const li = el("li", {},
+      el("label", { class: "step-head" }, box,
+        el("span", { class: "what" }, el("b", { text: s.description || humanize(s.task_id) }), el("span", { text: meta })),
+        s.needs_approval ? el("span", { class: "tag warn", text: "needs approval" }) : null),
+      el("details", {}, el("summary", { text: "Inputs" }), area));
+    rows.set(s.task_id, { step: s, box, li, area, original: task.inputs, want: true });
+    list.append(li);
+  }
+  // A step runs only if the user wants it and every step it depends on runs.
+  const effective = new Map();
+  function refresh() {
+    effective.clear();
+    const on = (id) => {
+      if (!effective.has(id)) {
+        const r = rows.get(id);
+        effective.set(id, false);  // guards against a cycle; plans have none
+        effective.set(id, !!r && r.want && r.step.depends_on.every(on));
+      }
+      return effective.get(id);
+    };
+    for (const [id, r] of rows) {
+      const depsOn = r.step.depends_on.every(on);
+      r.box.checked = on(id);
+      r.box.disabled = !depsOn;
+      r.li.classList.toggle("off", !on(id));
+    }
+  }
+  for (const r of rows.values()) r.box.addEventListener("change", () => { r.want = r.box.checked; refresh(); });
+  refresh();
+  card.append(list);
+
+  const error = el("p", { class: "error note-line", role: "alert", hidden: "" });
+  const run = el("button", { type: "button", class: "btn primary", text: "Run plan" });
+  const cancel = el("button", { type: "button", class: "btn", text: "Cancel" });
+  run.addEventListener("click", () => {
+    const remove = [], inputs = {};
+    for (const [id, r] of rows) {
+      if (!effective.get(id)) { remove.push(id); continue; }
+      let parsed;
+      try { parsed = JSON.parse(r.area.value); } catch { parsed = null; }
+      if (!parsed || typeof parsed !== "object" || Array.isArray(parsed)) {
+        error.textContent = `The inputs of ${id} are not a valid JSON object.`;
+        error.hidden = false;
+        r.area.closest("details").open = true;
+        r.area.focus();
+        return;
+      }
+      const changed = Object.entries(parsed).filter(([k, v]) => JSON.stringify(v) !== JSON.stringify(r.original[k]));
+      if (changed.length) inputs[id] = Object.fromEntries(changed);
+    }
+    if (remove.length === rows.size) { error.textContent = "Nothing is left to run; use Cancel instead."; error.hidden = false; return; }
+    runPreview(turn, record.request_id, { remove, inputs });
+  });
+  cancel.addEventListener("click", async () => {
+    run.disabled = cancel.disabled = true;
+    try {
+      const { status, data } = await api("POST", `/requests/${encodeURIComponent(record.request_id)}/cancel`);
+      await renderRecord(turn, data, status);
+    } catch (e) {
+      run.disabled = cancel.disabled = false;
+      error.textContent = e.message === "unauthorized" ? "Signed out." : "Could not reach the server.";
+      error.hidden = false;
+    }
+  });
+  card.append(error, el("div", { class: "actions" }, run, cancel));
+  return card;
+}
+
+async function runPreview(turn, requestId, edits) {
+  const view = progressView(turn, "Starting the plan");
+  setRail(turn, "run");
+  try {
+    const { status, data } = await streamRequest(edits, { "Idempotency-Key": newId() }, (msg) => view.update(msg),
+      `/requests/${encodeURIComponent(requestId)}/run`);
+    view.stop();
+    await renderRecord(turn, data, status);
+    if (data && data.state === "completed" && data.request_id) state.history.push(data.request_id);
+  } catch (e) {
+    turn.reply.replaceChildren(el("div", { class: "callout bad" }, el("p", { text: e.message === "unauthorized" ? "Signed out." : "Could not reach the server." })));
+    setRail(turn, "bad");
+  } finally {
+    view.stop();
+  }
+}
+
+// ------------------------------------------------------------------ saved workflows
+
+function saveControl(record) {
+  const box = el("div", { class: "receipt save-workflow" });
+  const open = el("button", { type: "button", class: "btn small", text: "Save as workflow",
+    title: "Save these exact steps; once an admin reviews them, anyone can rerun them without the planner",
+    onclick: () => {
+      const name = el("input", { type: "text", maxlength: "120", "aria-label": "Workflow name" });
+      name.value = record.text.length > 80 ? `${record.text.slice(0, 78)}…` : record.text;
+      const status = el("span", { class: "note-line", role: "status" });
+      const save = el("button", { type: "button", class: "btn small primary", text: "Save",
+        onclick: async () => {
+          if (!name.value.trim()) { name.focus(); return; }
+          save.disabled = true;
+          try {
+            const { ok, status: code, data } = await api("POST", "/workflows", { body: { request_id: record.request_id, name: name.value.trim() } });
+            if (!ok) { status.textContent = errorText(data, code); status.className = "error note-line"; save.disabled = false; return; }
+            box.replaceChildren(el("p", { class: "note-line", text: `Saved as “${data.name}”. It can run once an admin other than you approves it.` }));
+            announce("Workflow saved; waiting for review.");
+            loadWorkflows();
+          } catch (e) {
+            status.textContent = e.message === "unauthorized" ? "Signed out." : "Could not reach the server.";
+            save.disabled = false;
+          }
+        } });
+      box.replaceChildren(el("label", { class: "line", text: "Name it" }), el("div", { class: "save-row" }, name, save), status);
+      name.focus();
+      name.select();
+    } });
+  box.append(el("span", { class: "line", text: "Rerun these steps later without the planner?" }), open);
+  return box;
+}
+
+const WF_STATUS = { approved: ["ok", "approved"], pending_review: ["warn", "waiting for review"], rejected: ["bad", "rejected"], retired: ["", "retired"] };
+
+async function loadWorkflows() {
+  let res;
+  try { res = await api("GET", "/workflows"); } catch { return; }
+  if (!res.ok || !state.me) return;
+  const items = res.data.workflows || [];
+  $("workflows").replaceChildren(...items.map(workflowItem));
+  $("workflows-empty").hidden = items.length > 0;
+}
+
+function workflowItem(w) {
+  const [tone, label] = WF_STATUS[w.status] || ["", w.status];
+  const mine = w.created_by === state.me.user_id;
+  const meta = [label, mine ? "yours" : `by ${w.created_by}`, w.runs ? plural(w.runs, "run") : ""].filter(Boolean).join(" · ");
+  const li = el("li", { class: "workflow" }, el("b", { text: w.name }), el("span", { class: `meta ${tone}`, text: meta }));
+  if (w.review_note) li.append(el("span", { class: "meta", text: `Review: ${w.review_note}` }));
+  const actions = el("div", { class: "actions" });
+  if (w.status === "approved") {
+    const fields = (w.parameters || []).map((p) => {
+      const kind = typeof p.default;
+      const input = el("input", { type: kind === "boolean" ? "checkbox" : kind === "number" ? "number" : "text" });
+      if (kind === "boolean") input.checked = p.default; else input.value = String(p.default);
+      const value = () => (kind === "boolean" ? input.checked : kind === "number" ? Number(input.value) : input.value);
+      return { name: p.name, value, row: el("label", { class: "param", title: p.description || "" }, el("span", { text: humanize(p.name) }), input) };
+    });
+    const form = el("div", { class: "params" }, ...fields.map((f) => f.row));
+    form.hidden = true;
+    const run = el("button", { type: "button", class: "btn small", text: "Run",
+      title: "Run these reviewed steps again, under your own permissions, with no LLM call",
+      onclick: () => {
+        if (fields.length && form.hidden) { form.hidden = false; run.textContent = "Run with these values"; fields[0].row.querySelector("input").focus(); return; }
+        runWorkflow(w, Object.fromEntries(fields.map((f) => [f.name, f.value()])));
+      } });
+    li.append(form);
+    actions.append(run);
+  }
+  if (w.status === "pending_review" && state.me.roles.includes("admin") && !mine) {
+    const decide = async (decision) => {
+      for (const b of actions.querySelectorAll("button")) b.disabled = true;
+      const res = await api("POST", `/workflows/${encodeURIComponent(w.workflow_id)}/review`, { body: { decision } }).catch(() => null);
+      if (!res || !res.ok) { actions.append(el("span", { class: "error", text: res ? errorText(res.data, res.status) : "Could not reach the server." })); return; }
+      loadWorkflows();
+    };
+    actions.append(
+      el("button", { type: "button", class: "btn small primary", text: "Approve", title: `Steps: ${(w.tasks || []).map((t) => t.task_id).join(", ")}`, onclick: () => decide("approve") }),
+      el("button", { type: "button", class: "btn small", text: "Reject", onclick: () => decide("reject") }));
+  }
+  if (actions.childNodes.length) li.append(actions);
+  return li;
+}
+
+async function runWorkflow(w, values) {
+  const turn = addTurn(`Run the saved workflow “${w.name}”`, []);
+  const view = progressView(turn, "Starting the saved steps");
+  try {
+    const { status, data } = await streamRequest({ values, preview: $("preview").checked }, { "Idempotency-Key": newId() },
+      (msg) => view.update(msg), `/workflows/${encodeURIComponent(w.workflow_id)}/run`);
+    view.stop();
+    await renderRecord(turn, data, status);
+    if (data && data.state === "completed" && data.request_id) state.history.push(data.request_id);
+    loadWorkflows();
+  } catch (e) {
+    turn.reply.replaceChildren(el("div", { class: "callout bad" }, el("p", { text: e.message === "unauthorized" ? "Signed out." : "Could not reach the server." })));
+    setRail(turn, "bad");
+  } finally {
+    view.stop();
   }
 }
 
@@ -804,16 +1047,16 @@ async function resume(requestId, button, turn) {
 
 // POST /requests/stream: server-sent events read from the response body (EventSource cannot send
 // the Authorization header). Falls back to the plain endpoint when streaming is not available.
-async function streamRequest(body, headers, onProgress) {
+async function streamRequest(body, headers, onProgress, path = "/requests") {
   let res;
   try {
-    res = await fetch("/requests/stream", {
+    res = await fetch(`${path}/stream`, {
       method: "POST",
       headers: { Authorization: `Bearer ${state.key}`, "Content-Type": "application/json", ...headers },
       body: JSON.stringify(body),
     });
   } catch {
-    return api("POST", "/requests", { body, headers });
+    return api("POST", path, { body, headers });
   }
   if (res.status === 401) { signOut("Your API key was not accepted. Sign in again."); throw new Error("unauthorized"); }
   const type = res.headers.get("content-type") || "";
@@ -853,8 +1096,8 @@ async function streamRequest(body, headers, onProgress) {
 
 // The same trace panel, filling in while the request runs; the final record replaces it with the
 // complete one (inputs, outputs, receipt), so the trace never disappears.
-function progressView(turn) {
-  const phase = el("span", { class: "state run", text: "Planning" });
+function progressView(turn, first = "Planning") {
+  const phase = el("span", { class: "state run", text: first });
   const clock = el("span", { class: "sub" });
   phase.append(clock);
   const list = el("ol", { class: "trace" });
@@ -932,8 +1175,8 @@ async function send(text) {
   try {
     const context = state.history.slice(-MAX_CONTEXT);
     const { status, data } = await streamRequest(
-      { text, files, allow_partial: $("partial").checked, context, mode: currentMode() }, { "Idempotency-Key": newId() },
-      (msg) => view.update(msg));
+      { text, files, allow_partial: $("partial").checked, context, mode: currentMode(), preview: $("preview").checked },
+      { "Idempotency-Key": newId() }, (msg) => view.update(msg));
     view.stop();
     if (context.length && (status === 404 || status === 409) && !(data && data.state)) {
       // An earlier message can no longer be used (the server restarted without durable state, say).

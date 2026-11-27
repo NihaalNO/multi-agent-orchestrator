@@ -177,3 +177,24 @@ class InvalidRequestStateError(OrchestratorError):
     request that is not awaiting approval, or one that is already running)."""
 
     code = "invalid_request_state"
+
+
+class PlanEditError(OrchestratorError):
+    """A change to a previewed plan or a workflow's parameters that cannot be applied (an unknown
+    step, a value of the wrong type, nothing left to run)."""
+
+    code = "invalid_plan_edit"
+
+
+# --- Workflows ----------------------------------------------------------------------------
+
+
+class WorkflowNotFoundError(OrchestratorError):
+    code = "workflow_not_found"
+
+
+class InvalidWorkflowStateError(OrchestratorError):
+    """The operation does not apply to the workflow in its current state (e.g. running one that
+    has not been approved, or reviewing one twice)."""
+
+    code = "invalid_workflow_state"

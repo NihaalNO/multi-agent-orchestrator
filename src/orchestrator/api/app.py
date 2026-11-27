@@ -12,6 +12,10 @@ Request lifecycle over HTTP:
   POST /requests/{id}/replay     run the stored plan again and compare every step with the original
   GET  /requests/{id}            the record (owner or admin)
   POST /requests/{id}/resume     after approvals are decided, run what is left
+  POST /requests {"preview": true}  plan, route and authorize only; then
+  POST /requests/{id}/run        run the previewed plan (optionally edited), or
+  POST /requests/{id}/cancel     drop it
+Saved workflows (reviewed plans rerun without the planner): /workflows, see docs/API.md.
 Status codes: 200 completed/failed, 202 awaiting approval, 4xx/5xx rejected (body is the record).
 """
 
@@ -41,6 +45,8 @@ from orchestrator.errors import (
     ConfigurationError,
     DuplicateToolError,
     InvalidRequestStateError,
+    InvalidWorkflowStateError,
+    PlanEditError,
     PlannerUnavailableError,
     RequestNotFoundError,
     NoMatchingToolError,
@@ -49,7 +55,9 @@ from orchestrator.errors import (
     PermissionDeniedError,
     SchemaValidationError,
     ToolNotFoundError,
+    WorkflowNotFoundError,
 )
+from orchestrator.workflows import WorkflowParameter
 from orchestrator.observability.audit import AuditLog
 from orchestrator.observability.progress import ProgressHub
 from orchestrator.permissions import (
@@ -78,6 +86,9 @@ _STATUS_BY_ERROR: list[tuple[type[OrchestratorError], int]] = [
     (UnsupportedFileTypeError, 415),
     (FileExistsConflictError, 409),
     (RequestNotFoundError, 404),
+    (WorkflowNotFoundError, 404),
+    (InvalidWorkflowStateError, 409),
+    (PlanEditError, 422),
     (PermissionDeniedError, 403),
     (DuplicateToolError, 409),
     (ApprovalRequiredError, 409),
@@ -149,6 +160,32 @@ class SubmitBody(BaseModel):
     context: list[str] = Field(default_factory=list, max_length=5)
     # "auto": code answers for requests that ask for code; "code": always; "task": never.
     mode: Literal["auto", "code", "task"] = "auto"
+    # Stop before anything runs: the record holds the plan and a preview (POST /requests/{id}/run).
+    preview: bool = False
+
+
+class RunBody(BaseModel):
+    """Edits to a previewed plan: steps to drop (their dependents go too) and input values to replace."""
+
+    remove: list[str] = Field(default_factory=list, max_length=100)
+    inputs: dict[str, dict[str, Any]] = Field(default_factory=dict, max_length=100)
+
+
+class WorkflowBody(BaseModel):
+    request_id: str = Field(min_length=1, max_length=64)
+    name: str = Field(min_length=1, max_length=120)
+    description: str = Field(default="", max_length=1000)
+    parameters: list[WorkflowParameter] = Field(default_factory=list, max_length=10)
+
+
+class ReviewBody(BaseModel):
+    decision: Literal["approve", "reject"]
+    note: str | None = Field(default=None, max_length=1000)
+
+
+class WorkflowRunBody(BaseModel):
+    values: dict[str, str | int | float | bool] = Field(default_factory=dict, max_length=10)
+    preview: bool = False
 
 
 def _record_response(record: RequestRecord) -> JSONResponse:
@@ -225,6 +262,7 @@ def create_app(
             store=state.requests if state else None,
             idempotency_backend=state.idempotency if state else None,
             receipt_chain=state.receipts if state else None,
+            workflows=state.workflows if state else None,
         )
 
     @asynccontextmanager
@@ -337,31 +375,21 @@ def create_app(
         record = await orchestrator.submit(
             body.text, principal, files=tuple(body.files),
             idempotency_key=idempotency_key, allow_partial=body.allow_partial, context=tuple(body.context),
-            mode=body.mode,
+            mode=body.mode, preview=body.preview,
         )
         return _record_response(record)
 
-    @app.post("/requests/stream")
-    async def submit_request_stream(
-        body: SubmitBody,
-        principal: PrincipalDep,
-        idempotency_key: Annotated[str | None, Header(max_length=200)] = None,
-    ) -> StreamingResponse:
-        """Server-sent events: ``accepted`` (the request id), ``progress`` (one per step change,
-        see ``observability.progress``), then ``record`` (the same body as ``POST /requests``) or
-        ``error``. Closing the stream does not cancel the request; fetch it later by id."""
-        request_id = uuid.uuid4().hex
+    def sse(event: str, data: Any) -> str:
+        return f"event: {event}\ndata: {json.dumps(data, default=str)}\n\n"
+
+    def stream(request_id: str, work) -> StreamingResponse:
+        """Server-sent events for one request: ``accepted`` (the request id), ``progress`` (one per
+        step change, see ``observability.progress``), then ``record`` (the same body as the plain
+        endpoint) or ``error``. Closing the stream does not cancel the work; fetch it later by id."""
         sub = progress.subscribe(request_id)
-        task = asyncio.create_task(orchestrator.submit(
-            body.text, principal, files=tuple(body.files), idempotency_key=idempotency_key,
-            allow_partial=body.allow_partial, request_id=request_id, context=tuple(body.context),
-            mode=body.mode,
-        ))
+        task = asyncio.create_task(work)
         background.add(task)
         task.add_done_callback(background.discard)
-
-        def sse(event: str, data: Any) -> str:
-            return f"event: {event}\ndata: {json.dumps(data, default=str)}\n\n"
 
         async def events():
             try:
@@ -393,6 +421,44 @@ def create_app(
 
         return StreamingResponse(events(), media_type="text/event-stream",
                                  headers={"Cache-Control": "no-cache", "X-Accel-Buffering": "no"})
+
+    @app.post("/requests/stream")
+    async def submit_request_stream(
+        body: SubmitBody,
+        principal: PrincipalDep,
+        idempotency_key: Annotated[str | None, Header(max_length=200)] = None,
+    ) -> StreamingResponse:
+        """``POST /requests`` as server-sent events (see ``stream``)."""
+        request_id = uuid.uuid4().hex
+        return stream(request_id, orchestrator.submit(
+            body.text, principal, files=tuple(body.files), idempotency_key=idempotency_key,
+            allow_partial=body.allow_partial, request_id=request_id, context=tuple(body.context),
+            mode=body.mode, preview=body.preview,
+        ))
+
+    @app.post("/requests/{request_id}/run")
+    async def run_previewed(
+        request_id: str, principal: PrincipalDep, body: RunBody | None = None,
+        idempotency_key: Annotated[str | None, Header(max_length=200)] = None,
+    ) -> JSONResponse:
+        """Run a previewed plan, with optional edits. Routed and authorized again first."""
+        body = body or RunBody()
+        return _record_response(await orchestrator.run_previewed(
+            request_id, principal, remove=body.remove, inputs=body.inputs, idempotency_key=idempotency_key))
+
+    @app.post("/requests/{request_id}/run/stream")
+    async def run_previewed_stream(
+        request_id: str, principal: PrincipalDep, body: RunBody | None = None,
+        idempotency_key: Annotated[str | None, Header(max_length=200)] = None,
+    ) -> StreamingResponse:
+        body = body or RunBody()
+        orchestrator.get(request_id, principal)  # 404 before the stream starts
+        return stream(request_id, orchestrator.run_previewed(
+            request_id, principal, remove=body.remove, inputs=body.inputs, idempotency_key=idempotency_key))
+
+    @app.post("/requests/{request_id}/cancel")
+    async def cancel_request(request_id: str, principal: PrincipalDep) -> JSONResponse:
+        return _record_response(await orchestrator.cancel(request_id, principal))
 
     @app.post("/requests/{request_id}/replay")
     async def replay_request(request_id: str, principal: PrincipalDep) -> dict[str, Any]:
@@ -431,6 +497,55 @@ def create_app(
     @app.post("/requests/{request_id}/resume")
     async def resume_request(request_id: str, principal: PrincipalDep) -> JSONResponse:
         return _record_response(await orchestrator.resume(request_id, principal))
+
+    # ------------------------------------------------------------------ saved workflows
+
+    @app.get("/workflows")
+    async def list_workflows(principal: PrincipalDep, include_retired: bool = False) -> dict[str, Any]:
+        """Approved workflows, plus your own and (for admins) every one awaiting review."""
+        items = orchestrator.list_workflows(principal, include_retired=include_retired)
+        return {"workflows": [w.public() for w in items]}
+
+    @app.post("/workflows", status_code=201)
+    async def save_workflow(body: WorkflowBody, principal: PrincipalDep) -> dict[str, Any]:
+        """Save the plan of one of your requests whose every step succeeded; it waits for an admin's review."""
+        return orchestrator.save_workflow(body.request_id, principal, name=body.name, description=body.description,
+                                          parameters=body.parameters).public()
+
+    @app.get("/workflows/{workflow_id}")
+    async def get_workflow(workflow_id: str, principal: PrincipalDep) -> dict[str, Any]:
+        return orchestrator.get_workflow(workflow_id, principal).public()
+
+    @app.post("/workflows/{workflow_id}/review")
+    async def review_workflow(workflow_id: str, body: ReviewBody, principal: AdminDep) -> dict[str, Any]:
+        return orchestrator.review_workflow(workflow_id, principal, approve=body.decision == "approve",
+                                            note=body.note).public()
+
+    @app.delete("/workflows/{workflow_id}")
+    async def retire_workflow(workflow_id: str, principal: PrincipalDep) -> dict[str, Any]:
+        return orchestrator.retire_workflow(workflow_id, principal).public()
+
+    @app.post("/workflows/{workflow_id}/run")
+    async def run_workflow(
+        workflow_id: str, principal: PrincipalDep, body: WorkflowRunBody | None = None,
+        idempotency_key: Annotated[str | None, Header(max_length=200)] = None,
+    ) -> JSONResponse:
+        """Run an approved workflow under your own permissions, without the planner."""
+        body = body or WorkflowRunBody()
+        return _record_response(await orchestrator.run_workflow(
+            workflow_id, principal, values=body.values, preview=body.preview, idempotency_key=idempotency_key))
+
+    @app.post("/workflows/{workflow_id}/run/stream")
+    async def run_workflow_stream(
+        workflow_id: str, principal: PrincipalDep, body: WorkflowRunBody | None = None,
+        idempotency_key: Annotated[str | None, Header(max_length=200)] = None,
+    ) -> StreamingResponse:
+        body = body or WorkflowRunBody()
+        orchestrator.get_workflow(workflow_id, principal)  # 404 before the stream starts
+        request_id = uuid.uuid4().hex
+        return stream(request_id, orchestrator.run_workflow(
+            workflow_id, principal, values=body.values, preview=body.preview, request_id=request_id,
+            idempotency_key=idempotency_key))
 
     # ------------------------------------------------------------------ files
 

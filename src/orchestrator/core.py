@@ -12,6 +12,10 @@
       re-runs only what did not succeed (e.g. after approvals were decided), reusing earlier
       outputs, then resolves and summarises again.
 
+    submit(..., preview=True) stops after stage 6 with the plan and a preview of what it will do;
+    run_previewed() then runs it (optionally edited) and cancel() drops it (see ``plans``).
+    Saved workflows (``workflows``) rerun a reviewed plan from stage 5 on, without the planner.
+
 Requests that cannot be planned, routed or authorized end ``rejected`` with a structured error;
 nothing is executed for them. Records are held in a ``RequestStore``: in memory by default, or in
 SQLite when ``ORCH_STATE_PATH`` is set (``orchestrator.state``).
@@ -42,7 +46,9 @@ from orchestrator.contracts import (
     HistoryTurn,
     IsolationLevel,
     PlanningRequest,
+    PlanProposal,
     Principal,
+    RoutedPlan,
     RoutingDecision,
     TaskStatus,
     UnroutedTask,
@@ -50,11 +56,16 @@ from orchestrator.contracts import (
 from orchestrator.errors import (
     ApprovalRequiredError,
     InvalidRequestStateError,
+    InvalidWorkflowStateError,
     NoMatchingToolError,
     OrchestratorError,
     PermissionDeniedError,
+    PlanEditError,
     RequestNotFoundError,
+    WorkflowNotFoundError,
 )
+from orchestrator.plans import PlanEdits, PlanPreview, build_preview, edit_plan
+from orchestrator.workflows import Workflow, WorkflowParameter, WorkflowStatus, WorkflowStore, check_saveable
 from orchestrator.execution import DagScheduler, ExecutionEngine
 from orchestrator.repair import AttemptSummary, build_feedback, repairable_failures, reusable_results, shape
 from orchestrator.execution.coordination import IdempotencyBackend
@@ -78,6 +89,8 @@ class RequestState(StrEnum):
     AWAITING_APPROVAL = "awaiting_approval"
     COMPLETED = "completed"          # everything, or part of it, succeeded (see report.status)
     FAILED = "failed"                # execution ran but nothing succeeded
+    PREVIEW = "previewed"            # planned, routed and authorized; waiting for the user to run it
+    CANCELLED = "cancelled"          # a preview the user dropped; nothing ran
 
 
 MAX_CONTEXT = 5  # earlier requests a follow-up can build on
@@ -131,6 +144,15 @@ class StageTiming(BaseModel):
     duration_ms: float
 
 
+class WorkflowRun(BaseModel):
+    model_config = ConfigDict(frozen=True)
+
+    workflow_id: str
+    name: str
+    workflow_sha256: str
+    values: dict[str, Any] = Field(default_factory=dict)
+
+
 class RequestRecord(BaseModel):
     model_config = ConfigDict(frozen=True)
 
@@ -158,6 +180,9 @@ class RequestRecord(BaseModel):
     answer_note: str = ""              # why there is no answer, when one was expected
     receipt: Receipt | None = None    # signed, hash-chained proof of this run (see receipts.py)
     code: CodeAnswer | None = None    # a code answer (see coding.py); its run, if any, is the plan
+    preview: PlanPreview | None = None  # what the plan will do, when it was previewed (see plans.py)
+    plan_edits: PlanEdits | None = None  # what the user changed before running a preview
+    workflow: WorkflowRun | None = None  # the saved workflow this request ran (see workflows.py)
 
     @property
     def pending_approvals(self) -> dict[str, str]:
@@ -256,8 +281,20 @@ def _state_for(report: ExecutionReport) -> RequestState:
 def build_summary(record: RequestRecord) -> str:
     """Deterministic plain-text summary of a request's outcome."""
     lines = [f"Request {record.request_id}: {record.state.value}."]
+    if record.workflow is not None:
+        lines.append(f'Saved workflow "{record.workflow.name}" ({record.workflow.workflow_id}); no LLM call.')
     if record.replans:
         lines.append(f"Re-planned {len(record.replans)} time(s) after plan errors.")
+    if record.preview is not None and record.state == RequestState.PREVIEW:
+        p = record.preview
+        lines.append(f"Preview: {len(p.steps)} step(s), about {p.expected_ms / 1000:.1f} s"
+                     + (f", {len(p.approvals)} need approval" if p.approvals else "")
+                     + f". Run it with POST /requests/{record.request_id}/run, or cancel it.")
+    if record.plan_edits is not None and (record.plan_edits.removed or record.plan_edits.changed):
+        e = record.plan_edits
+        parts = ([f"removed {', '.join(e.removed)}"] if e.removed else []) + \
+                ([f"changed {', '.join(f'{t}.{k}' for t, ks in e.changed.items() for k in ks)}"] if e.changed else [])
+        lines.append("Edited before running: " + "; ".join(parts) + ".")
     if record.error is not None:
         lines.append(f"Reason: {record.error.message} ({record.error.code}).")
     report = record.report
@@ -307,8 +344,10 @@ class Orchestrator:
         composer: AnswerComposer | None = None,
         receipts: ReceiptIssuer | None = None,
         code_writer: CodeWriter | None = None,
+        workflows: WorkflowStore | None = None,
     ) -> None:
         self.settings = settings or Settings()
+        self.workflows = workflows if workflows is not None else WorkflowStore()
         self.composer = composer
         self.receipts = receipts
         self.code_writer = code_writer
@@ -338,6 +377,7 @@ class Orchestrator:
         store: RequestStore | None = None,
         idempotency_backend: IdempotencyBackend | None = None,
         receipt_chain: ReceiptChain | None = None,
+        workflows: WorkflowStore | None = None,
     ) -> "Orchestrator":
         composer = build_composer(settings) if planner is None else None
         code_writer = build_code_writer(settings) if planner is None else None
@@ -348,7 +388,7 @@ class Orchestrator:
                                      approver=_approver(approvals))
         return cls(registry, planner or build_planner(settings, audit), permissions, approvals, audit,
                    settings=settings, store=store, idempotency_backend=idempotency_backend, composer=composer,
-                   receipts=receipts, code_writer=code_writer)
+                   receipts=receipts, code_writer=code_writer, workflows=workflows)
 
     # ------------------------------------------------------------------ queries
 
@@ -371,9 +411,11 @@ class Orchestrator:
         request_id: str | None = None,
         context: Sequence[str] = (),
         mode: str = "auto",
+        preview: bool = False,
     ) -> RequestRecord:
         """``request_id`` lets a caller choose the id up front (the streaming API subscribes to its
-        progress before the request starts); by default one is generated."""
+        progress before the request starts); by default one is generated. ``preview`` stops before
+        anything runs (see ``run_previewed``); it applies to tool plans, not to code answers."""
         ids = {"request_id": request_id} if request_id else {}
         context = tuple(dict.fromkeys(context))
         if len(context) > MAX_CONTEXT:
@@ -428,6 +470,8 @@ class Orchestrator:
             "unsupported": outcome.routed.unsupported,
             "authorization": outcome.authorization,
         })
+        if preview:
+            return self._preview(record, outcome.routed, principal, started, stages)
         return await self._execute(record, principal, started, stages, idempotency_key=idempotency_key,
                                    request=request, allow_partial=allow_partial)
 
@@ -507,6 +551,195 @@ class Orchestrator:
         })
         return await self._execute(record, principal, started, stages, idempotency_key=idempotency_key)
 
+    # ------------------------------------------------------------------ preview, run, cancel
+
+    def _preview(self, record: RequestRecord, routed: RoutedPlan, principal: Principal, started: float,
+                 stages: list[StageTiming]) -> RequestRecord:
+        preview = build_preview(routed, record.authorization, self.registry, self.permissions)
+        self.audit.record("request.previewed", request_id=record.request_id, user_id=principal.user_id,
+                          steps=len(preview.steps), approvals=list(preview.approvals), expected_ms=preview.expected_ms)
+        return self._finish(record.model_copy(update={"preview": preview}), started, stages, state=RequestState.PREVIEW)
+
+    def _own_preview(self, request_id: str, principal: Principal, action: str) -> RequestRecord:
+        record = self.get(request_id, principal)
+        if record.user_id != principal.user_id:
+            raise RequestNotFoundError(f"request {request_id!r} not found")  # admins may view, not act
+        if record.state != RequestState.PREVIEW:
+            raise InvalidRequestStateError(
+                f"request is {record.state.value}; only previewed requests can be {action}",
+                details={"state": record.state.value},
+            )
+        return record
+
+    async def run_previewed(self, request_id: str, principal: Principal, *, remove: Sequence[str] = (),
+                            inputs: dict[str, dict[str, Any]] | None = None,
+                            idempotency_key: str | None = None) -> RequestRecord:
+        """Run a previewed plan, after the user's edits (``plans.edit_plan``). The plan is routed and
+        authorized again first: the policy may have changed since the preview, and an edit must
+        not widen what the user may do. It is never re-planned: the user approved this plan."""
+        async with self.store.lock:  # one run per preview, even when the button is pressed twice
+            record = self._own_preview(request_id, principal, "run")
+            assert record.plan is not None
+            plan, edits = edit_plan(record.plan, remove=set(remove), inputs=inputs)
+            record = record.model_copy(update={"state": RequestState.RUNNING, "updated_at": _now(),
+                                               "plan_edits": edits})
+            self.store.put(record)
+        self.audit.record("request.preview_run", request_id=request_id, user_id=principal.user_id,
+                          removed=list(edits.removed), changed={t: list(k) for t, k in edits.changed.items()})
+        started, stages = time.perf_counter(), []
+        routed = self._route_stored(record, plan, principal, stages)
+        if isinstance(routed, OrchestratorError):
+            return self._finish(record, started, stages, state=RequestState.REJECTED,
+                                error=ErrorInfo.from_exception(routed))
+        return await self._execute(routed, principal, started, stages, idempotency_key=idempotency_key)
+
+    async def cancel(self, request_id: str, principal: Principal) -> RequestRecord:
+        async with self.store.lock:
+            record = self._own_preview(request_id, principal, "cancelled")
+            record = record.model_copy(update={"state": RequestState.RUNNING})
+            self.store.put(record)  # claimed: a concurrent run now sees it is no longer a preview
+        self.audit.record("request.cancelled", request_id=request_id, user_id=principal.user_id)
+        return self._finish(record, time.perf_counter(), [], state=RequestState.CANCELLED)
+
+    def _route_stored(self, record: RequestRecord, plan: ExecutionPlan, principal: Principal,
+                      stages: list[StageTiming]) -> RequestRecord | OrchestratorError:
+        """Route and authorize a plan that did not come from the planner just now (an edited
+        preview, a saved workflow), exactly as a fresh one would be."""
+        t = time.perf_counter()
+        proposal = PlanProposal(request_id=record.request_id, plan=plan, planner=record.planner or "stored",
+                                rationale=plan.rationale)
+        try:
+            outcome = self.routing.route_proposal(proposal, principal, request_id=record.request_id)
+        except OrchestratorError as exc:
+            stages.append(StageTiming(stage="route_authorize", duration_ms=self._ms(t)))
+            return exc
+        stages.append(StageTiming(stage="route_authorize", duration_ms=self._ms(t)))
+        return record.model_copy(update={
+            "plan": outcome.routed.plan, "routing": outcome.routed.decisions, "unrouted": outcome.routed.unrouted,
+            "unsupported": outcome.routed.unsupported, "authorization": outcome.authorization,
+        })
+
+    # ------------------------------------------------------------------ saved workflows
+
+    def _workflow(self, workflow_id: str, principal: Principal) -> Workflow:
+        """Approved workflows are visible to everyone; others only to their author and admins."""
+        wf = self.workflows.get(workflow_id)
+        is_admin = self.settings.admin_role in principal.roles
+        if wf is None or (wf.status != WorkflowStatus.APPROVED and wf.created_by != principal.user_id
+                          and not is_admin):
+            raise WorkflowNotFoundError(f"workflow {workflow_id!r} not found")
+        return wf
+
+    def get_workflow(self, workflow_id: str, principal: Principal) -> Workflow:
+        return self._workflow(workflow_id, principal)
+
+    def list_workflows(self, principal: Principal, *, include_retired: bool = False) -> list[Workflow]:
+        is_admin = self.settings.admin_role in principal.roles
+        return [w for w in self.workflows.all()
+                if (w.status == WorkflowStatus.APPROVED or w.created_by == principal.user_id or is_admin)
+                and (include_retired or w.status != WorkflowStatus.RETIRED)]
+
+    def save_workflow(self, request_id: str, principal: Principal, *, name: str, description: str = "",
+                      parameters: Sequence[WorkflowParameter] = ()) -> Workflow:
+        """Save the plan of one of your own requests whose every step succeeded. It waits for an
+        admin's review before anyone can run it."""
+        record = self.get(request_id, principal)
+        if record.user_id != principal.user_id:
+            raise RequestNotFoundError(f"request {request_id!r} not found")
+        if (record.state != RequestState.COMPLETED or record.plan is None or record.report is None
+                or record.report.status != ExecutionStatus.SUCCEEDED):
+            raise InvalidRequestStateError(
+                "only a request whose every step succeeded can be saved as a workflow",
+                details={"state": record.state.value,
+                         "status": record.report.status.value if record.report else None},
+            )
+        params = check_saveable(record.plan, list(parameters))
+        wf = Workflow(name=name.strip(), description=description.strip(), created_by=principal.user_id,
+                      created_at=_now(), source_request_id=request_id, question=record.text[:600],
+                      tasks=record.plan.tasks, rationale=record.plan.rationale, parameters=params)
+        with self.workflows.lock:
+            self.workflows.put(wf)
+        self.audit.record("workflow.saved", workflow_id=wf.workflow_id, user_id=principal.user_id,
+                          request_id=request_id, steps=len(wf.tasks), parameters=[p.name for p in params],
+                          workflow_sha256=wf.sha256)
+        return wf
+
+    def review_workflow(self, workflow_id: str, principal: Principal, *, approve: bool,
+                        note: str | None = None) -> Workflow:
+        if self.settings.admin_role not in principal.roles:
+            raise PermissionDeniedError("only an admin can review workflows")
+        with self.workflows.lock:
+            wf = self._workflow(workflow_id, principal)
+            if wf.created_by == principal.user_id:
+                raise PermissionDeniedError("a workflow must be reviewed by someone other than its author")
+            if wf.status != WorkflowStatus.PENDING_REVIEW:
+                raise InvalidWorkflowStateError(
+                    f"workflow is {wf.status.value}; only pending workflows can be reviewed",
+                    details={"status": wf.status.value})
+            wf = wf.model_copy(update={
+                "status": WorkflowStatus.APPROVED if approve else WorkflowStatus.REJECTED,
+                "reviewed_by": principal.user_id, "reviewed_at": _now(), "review_note": note,
+            })
+            self.workflows.put(wf)
+        self.audit.record("workflow.reviewed", workflow_id=workflow_id, user_id=principal.user_id,
+                          decision=wf.status.value, workflow_sha256=wf.sha256)
+        return wf
+
+    def retire_workflow(self, workflow_id: str, principal: Principal) -> Workflow:
+        """Author or admin. Retired workflows stay on record (receipts refer to them) but never run."""
+        with self.workflows.lock:
+            wf = self._workflow(workflow_id, principal)
+            if wf.created_by != principal.user_id and self.settings.admin_role not in principal.roles:
+                raise PermissionDeniedError("only the author or an admin can retire a workflow")
+            wf = wf.model_copy(update={"status": WorkflowStatus.RETIRED})
+            self.workflows.put(wf)
+        self.audit.record("workflow.retired", workflow_id=workflow_id, user_id=principal.user_id)
+        return wf
+
+    async def run_workflow(self, workflow_id: str, principal: Principal, *, values: dict[str, Any] | None = None,
+                           preview: bool = False, request_id: str | None = None,
+                           idempotency_key: str | None = None) -> RequestRecord:
+        """Run an approved workflow: no planner call. Its plan is routed and authorized under the
+        runner's own permissions, so a workflow never lets anyone do more than they could."""
+        wf = self._workflow(workflow_id, principal)
+        if wf.status != WorkflowStatus.APPROVED:
+            raise InvalidWorkflowStateError(f"workflow is {wf.status.value}; only approved workflows run",
+                                            details={"status": wf.status.value})
+        request_id = request_id or uuid.uuid4().hex
+        plan = wf.plan(request_id, values)  # a bad value raises before anything is recorded
+        async with self.store.lock:
+            if idempotency_key:
+                existing = self.store.by_key(principal.user_id, idempotency_key)
+                if existing is not None:
+                    self.audit.record("request.duplicate", request_id=existing.request_id, user_id=principal.user_id)
+                    return existing
+            now = _now()
+            record = RequestRecord(
+                request_id=request_id, user_id=principal.user_id, text=f"Run the saved workflow “{wf.name}”",
+                state=RequestState.RUNNING, created_at=now, updated_at=now, planner="workflow",
+                workflow=WorkflowRun(workflow_id=wf.workflow_id, name=wf.name, workflow_sha256=wf.sha256,
+                                     values=dict(values or {})),
+            )
+            self.store.put(record)
+            if idempotency_key:
+                self.store.bind_key(principal.user_id, idempotency_key, record.request_id)
+        with self.workflows.lock:
+            current = self.workflows.get(workflow_id)
+            if current is not None:
+                self.workflows.put(current.model_copy(update={"runs": current.runs + 1}))
+        self.audit.record("workflow.run", workflow_id=workflow_id, request_id=request_id, user_id=principal.user_id,
+                          values=sorted(values or {}), workflow_sha256=wf.sha256, preview=preview)
+        started, stages = time.perf_counter(), []
+        routed = self._route_stored(record, plan, principal, stages)
+        if isinstance(routed, OrchestratorError):
+            return self._finish(record, started, stages, state=RequestState.REJECTED,
+                                error=ErrorInfo.from_exception(routed))
+        if preview:
+            routed_plan = RoutedPlan(plan=routed.plan, decisions=routed.routing, unrouted=routed.unrouted,
+                                     unsupported=routed.unsupported)
+            return self._preview(routed, routed_plan, principal, started, stages)
+        return await self._execute(routed, principal, started, stages, idempotency_key=idempotency_key)
+
     # ------------------------------------------------------------------ replay
 
     async def replay(self, request_id: str, principal: Principal) -> "ReplayReport":
@@ -553,7 +786,8 @@ class Orchestrator:
                       stages: list[StageTiming]) -> dict[str, Any]:
         """Stage 11: a grounded answer from the results. Never fails the request: a composer error
         leaves the deterministic summary as the response and says why."""
-        if self.composer is None or state != RequestState.COMPLETED or record.code is not None:
+        # Code answers are their own answer; saved workflows run with no LLM call at all.
+        if self.composer is None or state != RequestState.COMPLETED or record.code is not None or record.workflow is not None:
             return {}
         t = time.perf_counter()
         self.audit.record("answer.started", request_id=record.request_id, composer=self.composer.name)
@@ -666,7 +900,8 @@ class Orchestrator:
         record = record.model_copy(update={"state": state, "updated_at": _now(),
                                            "stages": (*record.stages, *stages), **fields})
         record = record.model_copy(update={"summary": build_summary(record)})
-        if self.receipts is not None and state not in (RequestState.RUNNING, RequestState.AWAITING_APPROVAL):
+        if self.receipts is not None and state not in (RequestState.RUNNING, RequestState.AWAITING_APPROVAL,
+                                                                  RequestState.PREVIEW):
             receipt = self.receipts.issue(record)
             record = record.model_copy(update={"receipt": receipt})
             self.audit.record("receipt.issued", request_id=record.request_id, sequence=receipt.sequence,

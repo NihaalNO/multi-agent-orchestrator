@@ -53,6 +53,7 @@ Plan, route, authorize, execute and reconcile a natural-language request.
 | `text` | 1–20,000 characters. Treated as untrusted data by the planner. |
 | `files` | Names of uploaded files (see [Files](#files)) that the request may use. |
 | `allow_partial` | `true`: run the parts that can be routed and report the rest as caveats. `false` (default): reject the whole request if any part cannot be routed. |
+| `preview` | `true`: plan, route and check permissions, then stop (`state: "previewed"`) with a `preview` of what would run; see [Preview](#preview-post-requests-with-preview-true). Default `false`. |
 | `mode` | `auto` (default): a request that asks for code ("write a Python function that…") is answered with code, anything else with a plan. `code`: always answer with code. `task`: never. A code answer is in `code` (`language`, `filename`, `code`, `explanation`, `runnable`, `syntax_ok`, `syntax_error`, `run_note`, `composer`, `model`); Python that compiles runs as step `run_code` through the normal permission check, its output in `report`. `code` needs a Groq, Ollama or OpenAI-compatible planner, otherwise the request is rejected. |
 | `context` | Up to 5 ids of **your own completed** earlier requests, oldest first: a follow-up ("now double it") can use their results. They become `R1`, `R2`…; the planner sees their questions, answers and output shapes, and references values with `{"$ref": "@R1.<task_id>.<path>"}`, resolved from the stored record when the step runs. Another user's id (admins included) answers `404` like a missing one; an unfinished or failed request answers `409`. |
 
@@ -160,7 +161,7 @@ approvals are settled. It holds hashes, ids and statuses — never data — so i
 `sequence` and `previous` (the hash of the previous receipt: the chain), `question_sha256`,
 `policy_sha256`, `plan_sha256`, one entry per step (`status`, `args_sha256` of the exact arguments
 that ran, `output_sha256`, `approval_id`, `approved_by`, times), the answer's text and evidence
-hashes with each claim's status, `code_sha256` (code answers only), `context` (receipt hashes of earlier requests a follow-up used),
+hashes with each claim's status, `code_sha256` (code answers only), `workflow_id` and `workflow_sha256` (saved-workflow runs only), `context` (receipt hashes of earlier requests a follow-up used),
 and `key_id` + `signature` (Ed25519 over the receipt without the signature) when the server has a key.
 
 Check it offline: `python -m orchestrator verify-receipt receipt.json --public-key pub.pem --record record.json`
@@ -196,7 +197,130 @@ succeeded are reused, not re-run. Only the requester can resume (admins can view
 A denied or expired approval does not block resuming: that task ends `denied` and the request
 completes as `partial`.
 
+### Preview: `POST /requests` with `"preview": true`
+
+Plans, routes and checks permissions, then stops: nothing runs. The record comes back `200` with
+`state: "previewed"`, the `plan`, and a `preview` computed by code from the routed plan (never by
+the LLM):
+
+```jsonc
+"preview": {
+  "steps": [{"task_id": "load_file", "description": "Load sales.csv", "tool_id": "file_processing",
+             "tool_name": "File Processing", "operation": "read_csv", "access": "read",
+             "resource": "file:sales.csv", "resource_pending": false, "needs_approval": false,
+             "depends_on": [], "expected_ms": 50, "cost": 0.0}, …],
+  "reads": ["file:sales.csv"], "writes": [],   // resources, as the permission check sees them
+  "approvals": [],                             // steps that will wait for an approver
+  "expected_ms": 15000,                        // along the slowest path; independent steps run in parallel
+  "cost": 1.0,                                 // relative units the tools declare
+  "notes": []                                  // parts of the request no tool will handle
+}
+```
+
+`expected_ms` and `cost` come from each tool's declared `expected_latency_ms` and `cost`. A
+`resource_pending` step reads a file named by an earlier step's output; its permission is checked
+when that output arrives. Previews apply to tool plans; a code answer (`mode: code`) is written
+straight away. A previewed request has no receipt until it runs or is cancelled.
+
+### `POST /requests/{request_id}/run`
+
+Run a previewed plan, optionally edited. Also `POST /requests/{request_id}/run/stream` (server-sent
+events, as for `/requests/stream`). Optional `Idempotency-Key` header.
+
+```json
+{"remove": ["web_search"], "inputs": {"load_file": {"path": "q2.csv"}}}
+```
+
+| Field | Notes |
+|---|---|
+| `remove` | Step ids to leave out; every step that depends on one goes too. |
+| `inputs` | Per step, top-level input values to replace (literal values only: a `$ref` to another step is refused). |
+
+The plan is **routed and permission-checked again** before it runs, under the policy in force then:
+an edit can never do more than you may (pointing a read at a file outside your grant ends the
+request `rejected` with `permission_denied`). It is never re-planned. The record keeps `preview`
+and adds `plan_edits` (`removed`: every step dropped, dependents included; `changed`: step →
+input names); the receipt's plan hash covers the plan that actually ran.
+
+| Status | Meaning |
+|---|---|
+| `200` / `202` / 4xx | as for `POST /requests` (the body is the record) |
+| `422` `invalid_plan_edit` | an unknown step, an edit to a removed step, a reference, or nothing left to run; the preview is unchanged |
+| `409` `invalid_request_state` | not a preview (already run or cancelled) |
+| `404` | not your request (admins can view, not act) |
+
+### `POST /requests/{request_id}/cancel`
+
+Drop a preview: the record ends `cancelled` (with a receipt; nothing ran). `409` if it is not a preview.
+
 ---
+
+## Saved workflows
+
+A plan that worked, saved, reviewed by an admin, and rerun **without any LLM call**: no planner and
+no written answer, so reruns are deterministic and cheaper. Each run is routed and authorized under
+the **runner's own** permissions and the current policy, so a workflow never lets anyone do more
+than they could themselves. Its receipt carries `workflow_id` and `workflow_sha256` (the hash of the
+reviewed steps and parameters).
+
+A workflow:
+
+```jsonc
+{"workflow_id": "…", "name": "Revenue check", "description": "", "created_by": "alice",
+ "created_at": "…", "source_request_id": "…", "question": "Read sales.csv and …",
+ "tasks": [/* the saved steps, as in a plan */], "rationale": "",
+ "parameters": [{"name": "file", "task_id": "load_file", "input": "path", "description": "", "default": "sales.csv"}],
+ "status": "approved",              // pending_review | approved | rejected | retired
+ "reviewed_by": "root", "reviewed_at": "…", "review_note": null,
+ "runs": 3,                         // times it was started, previews included
+ "workflow_sha256": "sha256:…"}
+```
+
+### `GET /workflows?include_retired=false`
+
+Approved workflows, plus your own and, for admins, every workflow in any state.
+
+### `POST /workflows`
+
+Save the plan of one of **your own** requests whose every step succeeded (`201`, status
+`pending_review`):
+
+```json
+{"request_id": "…", "name": "Revenue check", "description": "",
+ "parameters": [{"name": "file", "task_id": "load_file", "input": "path"}]}
+```
+
+A parameter lets one top-level input of one step change between runs; it must be a plain text,
+number or true/false value (its saved value becomes the `default`, and a run's value must have the
+same type). At most 10, unique names, one per input. A request that used earlier results of the
+conversation (`context`) cannot be saved on its own (`422 invalid_plan_edit`); a request that did
+not fully succeed answers `409 invalid_request_state`; someone else's request `404`.
+
+### `GET /workflows/{workflow_id}`
+
+Anyone for an approved workflow; otherwise its author and admins (others get `404`).
+
+### `POST /workflows/{workflow_id}/review` — admin role
+
+`{"decision": "approve" | "reject", "note": "…"}`. The reviewer must not be the author (`403`); a
+workflow is reviewed once (`409 invalid_workflow_state`). Reviewing changes no steps: the hash stays the same.
+
+### `POST /workflows/{workflow_id}/run`
+
+`{"values": {"file": "q2.csv"}, "preview": false}`. Runs an approved workflow (`409
+invalid_workflow_state` otherwise) and returns the new request's record (`planner: "workflow"`,
+`workflow: {workflow_id, name, workflow_sha256, values}`), with the same status codes as
+`POST /requests`. A wrong parameter name or type answers `422 invalid_plan_edit` before anything is
+recorded. With `"preview": true` it stops as a preview, to run with `POST /requests/{request_id}/run`.
+Also `POST /workflows/{workflow_id}/run/stream` (server-sent events). Optional `Idempotency-Key` header.
+
+### `DELETE /workflows/{workflow_id}`
+
+Retire a workflow (author or admin; others `403`). It stays on record, since receipts refer to it,
+but no longer runs or appears in the list.
+
+---
+
 
 ## Approvals
 

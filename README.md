@@ -32,15 +32,16 @@ cross-checks the results, and returns one consolidated answer — with every dec
 11. [Receipts: proof of what ran](#receipts-proof-of-what-ran)
 12. [Grounded answers: explainable responses](#grounded-answers-explainable-responses)
 13. [Code answers: a console for code](#code-answers-a-console-for-code)
-14. [Trustworthy results: conflicts and caveats](#trustworthy-results-conflicts-and-caveats)
-15. [Reliability: retries, duplicates, restarts](#reliability-retries-duplicates-restarts)
-16. [Observability](#observability)
-17. [Extending the orchestrator](#extending-the-orchestrator)
-18. [Examples](#examples)
-19. [Testing and CI](#testing-and-ci)
-20. [Project structure](#project-structure)
-21. [Status and known limitations](#status-and-known-limitations)
-22. [Documentation](#documentation)
+14. [Plans you control: previews and saved workflows](#plans-you-control-previews-and-saved-workflows)
+15. [Trustworthy results: conflicts and caveats](#trustworthy-results-conflicts-and-caveats)
+16. [Reliability: retries, duplicates, restarts](#reliability-retries-duplicates-restarts)
+17. [Observability](#observability)
+18. [Extending the orchestrator](#extending-the-orchestrator)
+19. [Examples](#examples)
+20. [Testing and CI](#testing-and-ci)
+21. [Project structure](#project-structure)
+22. [Status and known limitations](#status-and-known-limitations)
+23. [Documentation](#documentation)
 
 ---
 
@@ -425,6 +426,11 @@ self-hosted under `static/fonts/` (SIL OFL). Light and dark follow the system.
   comes in a console window: file name, language, line numbers, syntax colours, **Copy code**, and
   for Python an **Output** console with what the sandbox printed (see
   [Code answers](#code-answers-a-console-for-code));
+- **Preview the plan first** stops before anything runs and shows the steps, files, approvals and
+  expected time; untick steps or edit inputs, then **Run plan** or **Cancel**. **Save as workflow**
+  keeps a fully successful reply's steps; the rail lists saved workflows, with **Run** once an admin
+  approved them (and Approve / Reject for admins) — see
+  [Plans you control](#plans-you-control-previews-and-saved-workflows);
 - if a step needs approval, approvers get Approve / Deny buttons and then **Continue** resumes the request.
 
 The key is kept in the tab's `sessionStorage` only (cleared when the tab closes). The page is served
@@ -584,6 +590,26 @@ Code answers need a Groq, Ollama or OpenAI-compatible planner for now.
 
 ---
 
+## Plans you control: previews and saved workflows
+
+**Preview before running.** Tick **Preview the plan first** in the chat (API: `"preview": true`) and
+the request stops after planning and the permission check. The reply shows each step with its tool,
+the files it reads or changes, whether it needs an approver, and an expected time and cost; all of
+it computed by code from the routed plan, not written by the LLM. Untick a step to leave it out
+(steps that use its result go too) or edit its inputs, then **Run plan**, or **Cancel**. Running
+routes and checks permissions again under the current policy, so an edit can never do more than
+you may, and the plan is not re-planned: what runs is what you approved.
+
+**Saved workflows.** A reply whose every step succeeded can be saved with **Save as workflow**. An
+admin other than its author approves or rejects it (in the rail, or `POST /workflows/{id}/review`).
+An approved workflow reruns with **no LLM call at all**: no planner, no written answer; the
+headline figure and the steps come straight from the tools, so reruns are deterministic, faster
+and cheaper. Each run is checked against the runner's own permissions, and its receipt carries the
+hash of the reviewed steps. Parameters (API) let one input change between runs, such as which file
+to read, with the saved value's type enforced. See [docs/API.md](docs/API.md#saved-workflows).
+
+---
+
 ## Trustworthy results: conflicts and caveats
 
 Results are checked **after** they run, so the answer never claims more certainty than the evidence
@@ -729,6 +755,8 @@ src/orchestrator/
 ├── observability/  audit log, metrics, JSON logging
 ├── core.py         the orchestrator: lifecycle, request records, resume
 ├── coding.py       code answers: detection, the code writer, deterministic checks
+├── plans.py        plan previews and the edits a user may make before running
+├── workflows.py    saved workflows: review, parameters, reruns without the LLM
 ├── state.py        durable state in SQLite
 ├── uploads.py      file uploads
 ├── config.py       settings (ORCH_* environment variables)
@@ -758,6 +786,9 @@ Be aware of:
   shared database and distributed locks.
 - **Sandboxed Python has the standard library only** (no numpy or pandas), and each run starts a
   fresh WebAssembly instance (about 0.2–1 s).
+- **Saved workflows are listed in the chat's side rail**, which narrow (phone-width) screens hide;
+  there, use the API (`GET /workflows`, `POST /workflows/{id}/run`). Workflow parameters are set
+  through the API too; the chat saves a workflow without them.
 - **Metrics reset on restart** (the audit log, if configured, is durable).
 - **No license file yet** — the default copyright rules apply until one is added.
 

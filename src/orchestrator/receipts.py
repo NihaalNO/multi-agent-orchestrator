@@ -78,6 +78,9 @@ class AnswerReceipt(BaseModel):
     claims: tuple[str, ...] = Field(default=(), description="Verification status of each claim, in order.")
 
 
+_OPTIONAL_FIELDS = ("code_sha256", "workflow_id", "workflow_sha256")  # added after version 1
+
+
 class Receipt(BaseModel):
     model_config = ConfigDict(frozen=True)
 
@@ -98,6 +101,8 @@ class Receipt(BaseModel):
     answer: AnswerReceipt | None = None
     error: str | None = None
     code_sha256: str | None = Field(default=None, description="Hash of a code answer's source, when there is one.")
+    workflow_id: str | None = Field(default=None, description="The saved workflow this request ran, if any.")
+    workflow_sha256: str | None = Field(default=None, description="Hash of that workflow's reviewed steps and parameters.")
     key_id: str | None = None
     signature: str | None = Field(default=None, description="Ed25519 over the canonical receipt without this field.")
 
@@ -105,8 +110,9 @@ class Receipt(BaseModel):
         data = self.model_dump(mode="json", exclude=None if signature else {"signature"})
         # Fields added after version 1 enter the signed and hashed content only when set, so receipts
         # issued before they existed keep verifying and the chain stays intact.
-        if data.get("code_sha256") is None:
-            data.pop("code_sha256", None)
+        for name in _OPTIONAL_FIELDS:
+            if data.get(name) is None:
+                data.pop(name, None)
         return data
 
     def body(self) -> dict[str, Any]:
@@ -263,6 +269,8 @@ class ReceiptIssuer:
                 steps=step_receipts(record, self._approver), answer=answer_digests(record),
                 error=record.error.code if record.error else None,
                 code_sha256=digest(record.code.code) if getattr(record, "code", None) is not None else None,
+                workflow_id=record.workflow.workflow_id if getattr(record, "workflow", None) is not None else None,
+                workflow_sha256=record.workflow.workflow_sha256 if getattr(record, "workflow", None) is not None else None,
                 key_id=self.signer.key_id if self.signer else None,
             )
             if self.signer:
@@ -327,6 +335,8 @@ def verify_against_record(receipt: Receipt, record: dict[str, Any]) -> list[Find
         findings.append(Finding(level="error", message=f"record has steps the receipt does not: {sorted(extra)}"))
     if receipt.code_sha256 is not None or rec.code is not None:
         check("code", receipt.code_sha256, digest(rec.code.code) if rec.code is not None else None)
+    if receipt.workflow_sha256 is not None or rec.workflow is not None:
+        check("workflow", receipt.workflow_sha256, rec.workflow.workflow_sha256 if rec.workflow is not None else None)
     mine_answer = answer_digests(rec)
     check("answer", receipt.answer.model_dump() if receipt.answer else None,
           mine_answer.model_dump() if mine_answer else None)
