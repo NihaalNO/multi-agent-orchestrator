@@ -35,6 +35,7 @@ from orchestrator.core import RequestRecord, RequestState, RequestStore
 from orchestrator.errors import ConfigurationError
 from orchestrator.permissions.approvals import _LIVE
 from orchestrator.receipts import GENESIS, Receipt, ReceiptChain
+from orchestrator.workflows import Workflow, WorkflowStore
 
 SCHEMA_VERSION = 1
 
@@ -75,6 +76,12 @@ CREATE TABLE IF NOT EXISTS receipts (
     data         TEXT NOT NULL
 );
 CREATE INDEX IF NOT EXISTS receipts_request ON receipts(request_id);
+CREATE TABLE IF NOT EXISTS workflows (
+    workflow_id  TEXT PRIMARY KEY,
+    status       TEXT NOT NULL,
+    created_at   TEXT NOT NULL,
+    data         TEXT NOT NULL
+);
 """
 
 
@@ -254,6 +261,29 @@ class SqliteReceiptChain(ReceiptChain):
         return [Receipt.model_validate_json(r[0]) for r in rows]
 
 
+class SqliteWorkflowStore(WorkflowStore):
+    """Saved workflows in SQLite (same interface as the in-memory store)."""
+
+    def __init__(self, db: StateDB) -> None:
+        super().__init__()
+        self._db = db
+
+    def get(self, workflow_id: str) -> Workflow | None:
+        rows = self._db.execute("SELECT data FROM workflows WHERE workflow_id = ?", (workflow_id,))
+        return Workflow.model_validate_json(rows[0][0]) if rows else None
+
+    def put(self, workflow: Workflow) -> None:
+        self._db.execute(
+            "INSERT INTO workflows(workflow_id, status, created_at, data) VALUES (?, ?, ?, ?) "
+            "ON CONFLICT(workflow_id) DO UPDATE SET status=excluded.status, data=excluded.data",
+            (workflow.workflow_id, workflow.status.value, _iso(workflow.created_at), workflow.model_dump_json()),
+        )
+
+    def all(self) -> list[Workflow]:
+        return [Workflow.model_validate_json(d) for (d,) in
+                self._db.execute("SELECT data FROM workflows ORDER BY created_at, workflow_id")]
+
+
 @dataclass
 class PersistentState:
     db: StateDB
@@ -261,6 +291,7 @@ class PersistentState:
     approvals: SqliteApprovalStore
     idempotency: SqliteIdempotencyBackend
     receipts: SqliteReceiptChain
+    workflows: SqliteWorkflowStore
     recovered: list[str]
 
     def close(self) -> None:
@@ -276,5 +307,6 @@ def open_state(path: Path) -> PersistentState:
         approvals=SqliteApprovalStore(db),
         idempotency=SqliteIdempotencyBackend(db),
         receipts=SqliteReceiptChain(db),
+        workflows=SqliteWorkflowStore(db),
         recovered=requests.recover_interrupted(),
     )

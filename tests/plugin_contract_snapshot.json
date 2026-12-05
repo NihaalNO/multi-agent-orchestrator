@@ -1,0 +1,375 @@
+{
+  "access_levels": [
+    "read",
+    "write",
+    "execute",
+    "admin"
+  ],
+  "contract_version": "1.0",
+  "errors": {
+    "ToolExecutionError": "tool_execution_error",
+    "TransientToolError": "transient_tool_error"
+  },
+  "handler_prefix": "op_",
+  "models": {
+    "ExecutionConstraints": {
+      "cost": {
+        "constraints": [
+          "Ge(ge=0)"
+        ],
+        "default": 0.0,
+        "required": false,
+        "type": "<class 'float'>"
+      },
+      "expected_latency_ms": {
+        "constraints": [
+          "Ge(ge=0)"
+        ],
+        "default": 1000,
+        "required": false,
+        "type": "<class 'int'>"
+      },
+      "isolation": {
+        "constraints": [],
+        "default": "none",
+        "required": false,
+        "type": "<enum 'IsolationLevel'>"
+      },
+      "max_concurrency": {
+        "constraints": [
+          "Ge(ge=1)",
+          "Le(le=256)"
+        ],
+        "default": 4,
+        "required": false,
+        "type": "<class 'int'>"
+      },
+      "max_retries": {
+        "constraints": [
+          "Ge(ge=0)",
+          "Le(le=10)"
+        ],
+        "default": 0,
+        "required": false,
+        "type": "<class 'int'>"
+      },
+      "timeout_s": {
+        "constraints": [
+          "Gt(gt=0)",
+          "Le(le=600)"
+        ],
+        "default": 30.0,
+        "required": false,
+        "type": "<class 'float'>"
+      }
+    },
+    "ExecutionContext": {
+      "attempt": {
+        "constraints": [],
+        "default": 1,
+        "required": false,
+        "type": "<class 'int'>"
+      },
+      "execution_id": {
+        "constraints": [],
+        "required": true,
+        "type": "<class 'str'>"
+      },
+      "idempotency_key": {
+        "constraints": [],
+        "default": null,
+        "required": false,
+        "type": "str | None"
+      },
+      "principal": {
+        "constraints": [],
+        "required": true,
+        "type": "<class 'orchestrator.contracts.permissions.Principal'>"
+      },
+      "request_id": {
+        "constraints": [],
+        "required": true,
+        "type": "<class 'str'>"
+      },
+      "resource": {
+        "constraints": [],
+        "default": null,
+        "required": false,
+        "type": "str | None"
+      },
+      "task_id": {
+        "constraints": [],
+        "required": true,
+        "type": "<class 'str'>"
+      }
+    },
+    "ManifestLimits": {
+      "max_output_bytes": {
+        "constraints": [
+          "Ge(ge=1)",
+          "Le(le=67108864)"
+        ],
+        "default": 262144,
+        "required": false,
+        "type": "<class 'int'>"
+      }
+    },
+    "ManifestOperation": {
+      "access": {
+        "constraints": [],
+        "default": "read",
+        "required": false,
+        "type": "<enum 'AccessLevel'>"
+      },
+      "capabilities": {
+        "constraints": [
+          "MinLen(min_length=1)"
+        ],
+        "required": true,
+        "type": "tuple[str, ...]"
+      },
+      "sensitive": {
+        "constraints": [],
+        "default": false,
+        "required": false,
+        "type": "<class 'bool'>"
+      }
+    },
+    "ManifestPermissions": {
+      "resources": {
+        "constraints": [],
+        "default": "()",
+        "required": false,
+        "type": "tuple[str, ...]"
+      }
+    },
+    "OperationSpec": {
+      "access": {
+        "constraints": [],
+        "default": "read",
+        "required": false,
+        "type": "<enum 'AccessLevel'>"
+      },
+      "capabilities": {
+        "constraints": [
+          "MinLen(min_length=1)"
+        ],
+        "required": true,
+        "type": "tuple[str, ...]"
+      },
+      "description": {
+        "constraints": [
+          "MinLen(min_length=1)"
+        ],
+        "required": true,
+        "type": "<class 'str'>"
+      },
+      "idempotent": {
+        "constraints": [],
+        "default": true,
+        "required": false,
+        "type": "<class 'bool'>"
+      },
+      "input_schema": {
+        "constraints": [],
+        "required": false,
+        "type": "dict[str, Any]"
+      },
+      "name": {
+        "constraints": [
+          "_PydanticGeneralMetadata(pattern='^[a-z][a-z0-9_]{0,63}$')"
+        ],
+        "required": true,
+        "type": "<class 'str'>"
+      },
+      "output_schema": {
+        "constraints": [],
+        "required": false,
+        "type": "dict[str, Any]"
+      },
+      "sensitive": {
+        "constraints": [],
+        "default": false,
+        "required": false,
+        "type": "<class 'bool'>"
+      },
+      "timeout_s": {
+        "constraints": [
+          "Gt(gt=0)",
+          "Le(le=600)"
+        ],
+        "default": null,
+        "required": false,
+        "type": "float | None"
+      }
+    },
+    "PluginManifest": {
+      "contract": {
+        "constraints": [
+          "_PydanticGeneralMetadata(pattern='^\\\\d+$')"
+        ],
+        "required": true,
+        "type": "<class 'str'>"
+      },
+      "description": {
+        "constraints": [
+          "MaxLen(max_length=2000)",
+          "MinLen(min_length=1)"
+        ],
+        "required": true,
+        "type": "<class 'str'>"
+      },
+      "entry": {
+        "constraints": [
+          "_PydanticGeneralMetadata(pattern='^[a-z_][a-z0-9_]*:[A-Za-z_][A-Za-z0-9_]*$')"
+        ],
+        "required": true,
+        "type": "<class 'str'>"
+      },
+      "limits": {
+        "constraints": [],
+        "default": "ManifestLimits(max_output_bytes=262144)",
+        "required": false,
+        "type": "<class 'orchestrator.plugins.manifest.ManifestLimits'>"
+      },
+      "manifest_version": {
+        "constraints": [],
+        "default": 1,
+        "required": false,
+        "type": "Literal[1]"
+      },
+      "name": {
+        "constraints": [
+          "_PydanticGeneralMetadata(pattern='^[a-z][a-z0-9_]{0,63}$')"
+        ],
+        "required": true,
+        "type": "<class 'str'>"
+      },
+      "operations": {
+        "constraints": [
+          "MinLen(min_length=1)"
+        ],
+        "required": true,
+        "type": "dict[str, orchestrator.plugins.manifest.ManifestOperation]"
+      },
+      "owner": {
+        "constraints": [
+          "MaxLen(max_length=200)",
+          "MinLen(min_length=1)"
+        ],
+        "required": true,
+        "type": "<class 'str'>"
+      },
+      "permissions": {
+        "constraints": [],
+        "default": "ManifestPermissions(resources=())",
+        "required": false,
+        "type": "<class 'orchestrator.plugins.manifest.ManifestPermissions'>"
+      },
+      "requires": {
+        "constraints": [],
+        "default": "()",
+        "required": false,
+        "type": "tuple[str, ...]"
+      },
+      "version": {
+        "constraints": [
+          "_PydanticGeneralMetadata(pattern='^\\\\d+\\\\.\\\\d+\\\\.\\\\d+([-+][0-9A-Za-z.-]+)?$')"
+        ],
+        "required": true,
+        "type": "<class 'str'>"
+      }
+    },
+    "ToolSpec": {
+      "constraints": {
+        "constraints": [],
+        "default": "ExecutionConstraints(timeout_s=30.0, max_retries=0, max_concurrency=4, cost=0.0, expected_latency_ms=1000, isolation=<IsolationLevel.NONE: 'none'>)",
+        "required": false,
+        "type": "<class 'orchestrator.contracts.tools.ExecutionConstraints'>"
+      },
+      "description": {
+        "constraints": [
+          "MinLen(min_length=1)"
+        ],
+        "required": true,
+        "type": "<class 'str'>"
+      },
+      "endpoint": {
+        "constraints": [],
+        "default": null,
+        "required": false,
+        "type": "str | None"
+      },
+      "name": {
+        "constraints": [
+          "MinLen(min_length=1)"
+        ],
+        "required": true,
+        "type": "<class 'str'>"
+      },
+      "operations": {
+        "constraints": [
+          "MinLen(min_length=1)"
+        ],
+        "required": true,
+        "type": "tuple[orchestrator.contracts.tools.OperationSpec, ...]"
+      },
+      "reliability": {
+        "constraints": [
+          "Ge(ge=0)",
+          "Le(le=1)"
+        ],
+        "default": 0.5,
+        "required": false,
+        "type": "<class 'float'>"
+      },
+      "tags": {
+        "constraints": [],
+        "default": "()",
+        "required": false,
+        "type": "tuple[str, ...]"
+      },
+      "tool_id": {
+        "constraints": [
+          "_PydanticGeneralMetadata(pattern='^[a-z][a-z0-9_]{0,63}$')"
+        ],
+        "required": true,
+        "type": "<class 'str'>"
+      },
+      "transport": {
+        "constraints": [],
+        "default": "inprocess",
+        "required": false,
+        "type": "<enum 'Transport'>"
+      },
+      "version": {
+        "constraints": [],
+        "default": "1.0.0",
+        "required": false,
+        "type": "<class 'str'>"
+      }
+    }
+  },
+  "names": [
+    "AccessLevel",
+    "CONTRACT_MAJOR",
+    "CONTRACT_VERSION",
+    "ExecutionConstraints",
+    "ExecutionContext",
+    "OperationSpec",
+    "RESOURCE_PENDING",
+    "ToolAdapter",
+    "ToolExecutionError",
+    "ToolSpec",
+    "TransientToolError"
+  ],
+  "tool_adapter": {
+    "aclose": "(self) -> 'None'",
+    "handler": "(self, operation: 'str') -> 'OperationHandler'",
+    "health_check": "(self) -> 'bool'",
+    "invoke": "(self, operation: 'str', args: 'dict[str, Any]', ctx: 'ExecutionContext') -> 'dict[str, Any]'",
+    "missing_handlers": "(self) -> 'list[str]'",
+    "out_of_scope": "(self, operation: 'str', resource: 'str | None') -> 'str | None'",
+    "resource_for": "(self, operation: 'str', args: 'dict[str, Any]') -> 'str | None | object'"
+  }
+}

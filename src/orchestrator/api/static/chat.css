@@ -287,6 +287,42 @@ details.block > summary .count { color: var(--ink-2); font-weight: 400; }
 .mode label:has(input:focus-visible) { outline: 2px solid var(--accent); outline-offset: -2px; }
 .note-line { font-size: var(--t-meta); color: var(--ink-2); margin: 0; }
 
+.panel > .receipt:first-child { border-top: 0; margin-top: 0; padding-top: 0; }
+
+/* preview: the plan, checked before it runs */
+.plan-preview { border: 1px solid var(--accent); border-radius: var(--radius); background: var(--panel); padding: var(--s4); display: grid; gap: var(--s3); }
+.plan-preview h3 { margin: 0; font-size: var(--t-ui); }
+.plan-facts { display: grid; grid-template-columns: max-content 1fr; gap: var(--s1) var(--s3); margin: 0; font-size: var(--t-meta); }
+.plan-facts dt { font-weight: 600; color: var(--ink-2); }
+.plan-facts dd { margin: 0; overflow-wrap: anywhere; }
+.plan-steps { list-style: none; margin: 0; padding: 0; border-top: 1px solid var(--rule); }
+.plan-steps > li { border-bottom: 1px solid var(--rule); padding: var(--s2) 0; display: grid; gap: var(--s1); }
+.plan-steps .step-head { display: grid; grid-template-columns: 20px minmax(0, 1fr) auto; gap: var(--s3); align-items: start; cursor: pointer; }
+.plan-steps .step-head input { width: 18px; height: 18px; margin: 3px 0 0; accent-color: var(--accent); }
+.plan-steps .what b { display: block; font-weight: 600; overflow-wrap: anywhere; }
+.plan-steps .what span { font-size: var(--t-meta); color: var(--ink-2); overflow-wrap: anywhere; }
+.plan-steps li.off .what { color: var(--ink-2); text-decoration: line-through; text-decoration-color: var(--rule-strong); }
+.plan-steps details { margin-left: 32px; }
+.plan-steps summary { font-size: var(--t-meta); color: var(--accent); cursor: pointer; width: max-content; }
+.inputs-edit { display: block; width: 100%; margin-top: var(--s2); padding: var(--s2) var(--s3); font: 400 var(--t-meta)/1.45 var(--mono);
+  color: var(--ink); background: var(--paper); border: 1px solid var(--rule); border-radius: 4px; resize: vertical; }
+.plan-preview .actions, .workflow .actions { display: flex; flex-wrap: wrap; gap: var(--s2); }
+
+/* saved workflows, in the rail */
+.workflows-section { display: grid; gap: var(--s2); border-top: 1px solid var(--rule); padding-top: var(--s4); }
+.workflows { list-style: none; margin: 0; padding: 0; display: grid; gap: var(--s2); }
+.workflow { display: grid; gap: var(--s1); padding: var(--s2); border: 1px solid var(--rule); border-radius: var(--radius); background: var(--panel); font-size: var(--t-meta); }
+.workflow b { font-weight: 600; overflow-wrap: anywhere; }
+.workflow .meta { color: var(--ink-2); }
+.workflow .meta.ok { color: var(--ok); } .workflow .meta.warn { color: var(--warn); } .workflow .meta.bad { color: var(--bad); }
+.workflow .params { display: grid; gap: var(--s1); }
+.workflow .param { display: grid; gap: 2px; }
+.workflow .param span { color: var(--ink-2); }
+.workflow .param input[type="text"], .workflow .param input[type="number"] {
+  min-height: 32px; padding: 0 var(--s2); border: 1px solid var(--rule); border-radius: 4px; background: var(--paper); color: var(--ink); width: 100%; }
+.save-workflow .save-row { display: flex; gap: var(--s2); }
+.save-workflow input { flex: 1; min-width: 0; min-height: 32px; padding: 0 var(--s2); border: 1px solid var(--rule); border-radius: 4px; background: var(--paper); color: var(--ink); }
+
 /* ---- composer ---- */
 .composer { border-top: 2px solid var(--rule-strong); padding: var(--s3) var(--s6) var(--s4); background: var(--paper); }
 .composer-inner { max-width: 1180px; margin: 0 auto; display: grid; gap: var(--s2); }

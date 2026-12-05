@@ -83,6 +83,11 @@ class PermissionManager:
         op = self._registry.operation(tool_id, operation)
         resource, pending = self.resource_for(tool_id, operation, args)
         decision = self._policy.check(principal, spec, op, resource, resource_pending=pending)
+        if decision.allowed and not pending:
+            # The tool's own limit (a plugin's declared scope) applies on top of any grant.
+            refused = self._registry.get(tool_id).adapter.out_of_scope(operation, resource)
+            if refused:
+                decision = PermissionDecision(allowed=False, reason=refused)
         if audit:
             self._audit.record(
                 "permission.decision",

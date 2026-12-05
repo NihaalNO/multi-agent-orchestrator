@@ -1,0 +1,15 @@
+{
+  "manifest_version": 1,
+  "name": "currency",
+  "version": "1.0.0",
+  "owner": "Example Finance Team",
+  "description": "Converts amounts between currencies using fixed daily reference rates.",
+  "contract": "1",
+  "entry": "currency:CurrencyTool",
+  "operations": {
+    "convert": {"capabilities": ["finance.currency.convert"], "access": "read", "sensitive": false}
+  },
+  "permissions": {"resources": ["rates:*"]},
+  "limits": {"max_output_bytes": 4096},
+  "requires": []
+}

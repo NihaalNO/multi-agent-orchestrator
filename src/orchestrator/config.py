@@ -94,6 +94,15 @@ class Settings(BaseModel):
     approver_role: str = "approver"
     approval_ttl_s: int = Field(default=3600, ge=60, le=7 * 24 * 3600)
 
+    # Plugins: operator-installed tool folders (plugin.json + one module), loaded at startup.
+    # Plugin code runs in-process with the server's rights; see docs/PLUGINS.md for the limits.
+    plugin_dir: Path | None = None
+    plugin_max_timeout_s: float = Field(default=60.0, gt=0, le=600,
+                                        description="Longest timeout a plugin operation may declare.")
+    plugin_max_output_bytes: int = Field(default=1024 * 1024, ge=1024, le=64 * 1024 * 1024,
+                                         description="Ceiling over every plugin's own output limit.")
+    plugin_workers: int = Field(default=4, ge=1, le=64, description="Threads per plugin.")
+
     # Durable state (requests, approvals, idempotency) in SQLite. Unset → in memory, lost on restart.
     state_path: Path | None = None
 

@@ -37,6 +37,11 @@
       <h2>Questions</h2>
       <ol id="turns" class="turns"></ol>
       <p id="rail-empty" class="rail-empty">Your questions appear here.</p>
+      <section class="workflows-section" aria-labelledby="workflows-title">
+        <h2 id="workflows-title">Saved workflows</h2>
+        <ul id="workflows" class="workflows"></ul>
+        <p id="workflows-empty" class="rail-empty">Save a reply whose steps all succeeded; once an admin approves it, it reruns without the planner.</p>
+      </section>
     </nav>
 
     <main id="chat" class="chat">
@@ -74,6 +79,7 @@
               <label title="The agent decides: tools and an answer, or code when you ask for code"><input type="radio" name="mode" value="auto" checked> Ask</label>
               <label title="Always answer with code, shown in a console; Python runs in the sandbox"><input type="radio" name="mode" value="code"> Code</label>
             </div>
+            <label class="option" title="Plan and check permissions, then show the steps, files and approvals before anything runs"><input id="preview" type="checkbox"> Preview the plan first</label>
             <label class="option"><input id="partial" type="checkbox" checked> Show partial results if some steps fail</label>
             <span class="hint">Follow-ups can use earlier results in this conversation.</span>
           </div>

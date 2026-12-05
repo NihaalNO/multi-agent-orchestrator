@@ -191,12 +191,12 @@ they finish, and a follow-up can use an earlier result without leaking another u
 Done when: the chat shows the source of every number, a receipt verifies offline, and a replay of
 an unchanged request reproduces its outputs.
 
-## Phase 11 — Plans people can see and control  ⬜
+## Phase 11 — Plans people can see and control  ✅
 
 | Item | Status | Notes |
 |---|---|---|
-| Preview before running | ⬜ | show tools, files, approvals needed and expected cost; the user edits, approves or cancels |
-| Saved workflows | ⬜ | a good plan is saved, reviewed by an admin and rerun without calling the LLM: deterministic, cheaper, more reliable over time |
+| Preview before running | ✅ | `orchestrator/plans.py`, `preview` on `POST /requests`, `POST /requests/{id}/run` and `/cancel`, chat "Preview the plan first": steps, tools, files read and changed, approvals, expected time and cost, computed by code; untick steps (dependents follow) or edit inputs; routed and authorized again at run time, never re-planned. Verified live with Groq: an edit pointing a read at another user's folder was refused at run time |
+| Saved workflows | ✅ | `orchestrator/workflows.py`, `/workflows` endpoints, chat "Save as workflow" and the rail list: saved from a fully successful request, reviewed by an admin other than the author, rerun with no planner and no answer writer under the runner's permissions, typed parameters, SQLite storage, `workflow_sha256` on receipts. Verified live: the saved Groq plan reran in 0.8 s against 3.1 s for the original, with the same figure |
 
 ## Phase 12 — Policy you can test  ⬜
 
@@ -219,6 +219,52 @@ an unchanged request reproduces its outputs.
 | Provider scorecards | ⬜ | a fixed set of requests run against each provider and model: first-plan success, re-plans needed, time and cost. Live runs showed `gpt-oss-20b` and `gpt-oss-120b` differ sharply, which only measurement reveals |
 
 ---
+
+## Developer platform — tool plugins  🟡
+
+Plan: developers extend the platform by writing tool plugins; the analyst chat keeps working at
+every milestone. M0–M3 below; M4 (commercial readiness: shared database and locks, per-tenant
+quotas and cost tracking, security review and threat model, load test) is not started.
+
+### M0 — Live providers and license  🟡
+
+| Item | Status | Notes |
+|---|---|---|
+| License | ✅ | proprietary, all rights reserved ([LICENSE](../LICENSE)); `pyproject.toml` marks it and blocks uploads to PyPI |
+| Groq planner (`openai/gpt-oss-120b`) | ✅ | live-verified 2026-11-22 through the API and the chat page |
+| Tavily search | ✅ | live-verified with the Groq planner (Phase 09) |
+| Anthropic planner and search (`claude-opus-5-5`) | ⛔ | 2026-12-06: no `ANTHROPIC_API_KEY` in this environment (earlier: account without credits, 2026-11-22). Tested with fake clients only |
+| Gemini planner and search (`gemini-3.8-flash`) | ⛔ | 2026-12-06: no `GEMINI_API_KEY` or `GOOGLE_API_KEY`. Tested with fake clients only |
+| Ollama planner (`gpt-oss:20b`) | ⛔ | 2026-12-06: no Ollama server at `localhost:11434`. Tested with fake clients only |
+
+Docs must not name Anthropic, Gemini or Ollama as supported planners until their row is ✅.
+
+### M1 — Tool contract and loader  ✅
+
+| Item | Status | Notes |
+|---|---|---|
+| Frozen, versioned contract | ✅ | `orchestrator/plugin_api.py` (`CONTRACT_VERSION` 1.0); `tests/test_plugin_contract.py` snapshots names, model fields and constraints, adapter methods and the manifest format |
+| Manifest | ✅ | `plugin.json`: name, version, owner, contract major, entry, per-operation capabilities / access / approval, resource scope, output limit, required distributions (`orchestrator/plugins/manifest.py`) |
+| Loader | ✅ | `orchestrator/plugins/loader.py`: loads `ORCH_PLUGIN_DIR` at startup and on `POST /admin/plugins/reload`; refuses with a reason (`GET /admin/plugins`, `check-config`, audit) and keeps serving |
+| Exit: example plugin with no core change | ✅ | `examples/plugins/currency` loads, routes, runs and appears in the receipt (`tests/test_plugins.py`). Verified live 2026-12-06: the Groq planner (`openai/gpt-oss-120b`) routed "Convert 250 US dollars to euros" to the plugin, and the signed receipt names it |
+
+### M2 — Plugin trust model  ✅
+
+| Item | Status | Notes |
+|---|---|---|
+| Where plugin code runs | ✅ | trusted, in-process, operator-installed only; limits stated in [ARCHITECTURE.md](ARCHITECTURE.md) §5 and [PLUGINS.md](PLUGINS.md#trust-model-and-limits) |
+| Declared permissions, default deny | ✅ | loading grants nothing; code that differs from its manifest (operations, capabilities, access, approval) is refused; resources outside the declared scope are denied whatever the grants |
+| Same output validation | ✅ | output schemas as for built-in tools, plus a strict-JSON size limit |
+| Exit: hostile-plugin set fails safely | ✅ | path escape (symlinked module or folder, `../` entry), undeclared permission, out-of-scope and lying resources, oversized and non-JSON output, blocking and async hangs, slot exhaustion, crashes and `SystemExit`, capability hijack of built-in and other tools (`tests/test_plugins.py`) |
+
+### M3 — Developer experience  🟡
+
+| Item | Status | Notes |
+|---|---|---|
+| Quickstart | ✅ | [PLUGINS.md](PLUGINS.md#quickstart-15-minutes): new → check → run → test |
+| Plugin test harness | ✅ | `orchestrator.plugins.testing.PluginHarness`: the real pipeline without a server, LLM or key |
+| CLI | ✅ | `python -m orchestrator plugin new | check | run` (run prints output and the receipt, optionally signed) |
+| Exit: a developer new to the repo ships a plugin from the docs alone | ⬜ | the scaffold → check → run → test path is automated in `tests/test_plugins.py`; a run by someone on a clean machine is still to do |
 
 ## Spec §9 essential test scenarios
 
