@@ -249,6 +249,8 @@ infinite or pointless retry loops (spec §6.1).
 | Grounded answers | After a completed run, the planner's provider (Groq/Ollama) writes the answer from numbered evidence built from the results, citing ids; code then checks that each cited id exists and every number in a claim appears in its cited evidence, and marks each claim checked / unverified / no evidence. A failure never fails the request | Users want an answer in words, but an LLM answer is untrusted text. Making it cite evidence and checking the numbers mechanically keeps the rule "the LLM proposes, code decides": nothing it states is shown as fact unless code could match it to a tool output. CSV rows are not sent; counts only in the audit log. |
 | Re-planning on errors | After plan-caused, non-recoverable failures of read/compute steps, the planner gets the errors plus result *shapes* and returns a corrected plan, which goes through routing, authorization and execution again; identical steps are reused. At most `ORCH_MAX_REPLANS` times | Plans are written before data is seen, so first plans guess (found in the first live runs). Restricting it to side-effect-free steps means a re-plan can never repeat a write; shapes instead of values keep data out of the extra LLM call. |
 | Unreadable plan output | When an LLM planner's output cannot be read as a plan (off-schema, or a task's `inputs_json` is not valid JSON), routing asks the planner once more with the parse error as feedback (`PlanOutputError`, same `plan_error` code). Refusals and provider errors are not retried | Model output is not deterministic; in live Groq runs several plans had a malformed `inputs_json` and were fine on the next try. Nothing has run yet, so a retry is always safe. |
+| Tool plugins | Operator-installed folders in `ORCH_PLUGIN_DIR` (`plugin.json` + one module), loaded at startup and on admin reload. The manifest repeats each operation's capabilities, access level and approval flag, declares a resource scope and an output limit; the loader refuses a plugin whose code differs from its manifest, whose module lies outside its folder, or which claims a capability another tool serves. Calls go through `PluginTool`: a daemon thread per call with its own event loop, at most `ORCH_PLUGIN_WORKERS` per plugin, output measured as strict JSON, resources outside the scope denied through the `ToolAdapter.out_of_scope` hook in `PermissionManager.check` | Developers extend the platform without core changes, and the operator reviews one file to see what a plugin can do. Trusted in-process code was chosen over a subprocess or WebAssembly because plugins need ordinary libraries (the WASM runtime has the standard library only) and the audience is the operator's own developers. **Limits:** not a sandbox (plugin code has the process's file and network access and shares its memory); a thread stuck past its timeout cannot be killed and holds a worker slot until it returns; CPU-bound plugin code competes for the interpreter lock. A per-plugin subprocess or container is the prerequisite for third-party plugins. See [PLUGINS.md](PLUGINS.md#trust-model-and-limits). |
+| Plugin contract | `orchestrator.plugin_api` re-exports what plugins may use; `CONTRACT_VERSION` (major.minor) with the major named in each manifest; a snapshot test of the surface | A breaking change cannot land unnoticed, and a plugin built for another major is refused with a clear reason instead of failing on a user's request. |
 | Approval timing | Approvals are requested and consumed at execution time, with resolved arguments | The approved digest must match the exact arguments, which may depend on upstream outputs unknown at plan time. |
 
 ---
@@ -275,6 +277,8 @@ src/orchestrator/
   observability/audit.py    Audit log + redaction
   registry/registry.py      Dynamic tool registry
   tools/base.py             ToolAdapter base class
+  plugin_api.py             the frozen plugin contract (CONTRACT_VERSION)
+  plugins/                  manifest, loader, PluginTool wrapper, test harness, scaffold
   tools/…                   web_search, python_exec, file_processing  (Phase 03)
   routing/                  router + planners                         (Phase 03)
   permissions/              policy engine + approvals                 (Phase 04)
@@ -287,7 +291,7 @@ src/orchestrator/
   __main__.py               CLI: serve, hash-key, check-config        (Phase 08)
   observability/logging.py  JSON logging to stdout                    (Phase 08)
 tests/                      pytest, mirrors src layout; docs/CLI/example checks
-examples/                   runnable workflows (MVP, custom tool, approvals)
+examples/                   runnable workflows (MVP, custom tool, approvals); plugins/currency
 config/                     example policy and principals
 docs/                       SPEC, ARCHITECTURE, ROADMAP, API, TOOLS, DEPLOYMENT
 Dockerfile, docker-compose.yml, requirements.lock, .github/workflows/ci.yml

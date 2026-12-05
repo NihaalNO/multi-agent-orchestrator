@@ -5,6 +5,9 @@
   check-config   load settings, policy and principals and report problems before deploying
   receipt-key    create the Ed25519 key that signs receipts
   verify-receipt check a receipt's signature, compare it with its request record, or check a chain
+  plugin new     create a plugin folder to start from
+  plugin check   run the server's checks on a plugin folder (or a folder of plugins)
+  plugin run     run one plugin operation through the full pipeline and print its receipt
 """
 
 from __future__ import annotations
@@ -209,6 +212,15 @@ def check_config(settings: Settings, environ: dict[str, str] | None = None) -> t
     if settings.search_backend == "none":
         warnings.append("ORCH_SEARCH_BACKEND is 'none': no web search tool is registered, so requests that need "
                         "web search are only partly answered (or rejected).")
+    if settings.plugin_dir is not None:
+        if not settings.plugin_dir.is_dir():
+            errors.append(f"ORCH_PLUGIN_DIR {settings.plugin_dir} is not a folder")
+        else:
+            from orchestrator.plugins import check_plugin_dir
+
+            # Warnings, not errors: the server skips a refused plugin and serves the rest.
+            for r in check_plugin_dir(settings).rejected:
+                warnings.append(f"plugin {r.folder} will be refused: {r.reason}")
     return errors, warnings
 
 
@@ -276,6 +288,107 @@ def cmd_verify_receipt(args: argparse.Namespace) -> int:
     return 1 if any(f.level == "error" for f in findings) else 0
 
 
+def cmd_plugin_new(args: argparse.Namespace) -> int:
+    from pathlib import Path
+
+    from orchestrator.plugins.scaffold import new_plugin
+
+    try:
+        folder = new_plugin(Path(args.dir), args.name, owner=args.owner)
+    except (ValueError, FileExistsError) as exc:
+        print(f"ERROR {exc}", file=sys.stderr)
+        return 1
+    print(f"created {folder}")
+    for f in sorted(folder.iterdir()):
+        print(f"  {f.name}")
+    print(f"next: python -m orchestrator plugin check {folder.as_posix()}")
+    print(f"      python -m orchestrator plugin run {folder.as_posix()} count_words --input @{folder.as_posix()}/example_input.json")
+    return 0
+
+
+def cmd_plugin_check(args: argparse.Namespace) -> int:
+    from pathlib import Path
+
+    from orchestrator.plugins import MANIFEST_FILE, PluginLoadError, check_plugin, check_plugin_dir
+
+    path = Path(args.path)
+    settings = Settings.from_env()
+    if (path / MANIFEST_FILE).exists():
+        try:
+            tool = check_plugin(path, settings)
+        except PluginLoadError as exc:
+            print(f"REFUSED {exc.name}: {exc.reason}")
+            return 1
+        loaded, rejected = [tool.info()], []
+    elif path.is_dir():
+        report = check_plugin_dir(settings.model_copy(update={"plugin_dir": path}))
+        loaded, rejected = report.loaded, report.rejected
+    else:
+        print(f"ERROR {path} is not a plugin folder or a folder of plugins", file=sys.stderr)
+        return 2
+    for info in loaded:
+        ops = ", ".join(f"{name} ({o['access']}{', needs approval' if o['sensitive'] else ''}: "
+                        f"{', '.join(o['capabilities'])})" for name, o in info["operations"].items())
+        print(f"OK      {info['name']} {info['version']} by {info['owner']}: {ops}")
+        print(f"        resources: {', '.join(info['resources']) or 'none'}; output limit {info['max_output_bytes']} bytes")
+    for r in rejected:
+        print(f"REFUSED {r.folder}: {r.reason}")
+    if not loaded and not rejected:
+        print("no plugins found")
+    return 1 if rejected else 0
+
+
+def cmd_plugin_run(args: argparse.Namespace) -> int:
+    import asyncio
+    import json
+    from pathlib import Path
+
+    from orchestrator.plugins import PluginLoadError
+    from orchestrator.plugins.testing import PluginHarness
+
+    raw = args.input
+    try:
+        if raw.startswith("@"):
+            raw = Path(raw[1:]).read_text(encoding="utf-8")
+        inputs = json.loads(raw)
+    except (OSError, ValueError) as exc:
+        print(f"ERROR --input is not JSON (or a readable @file): {exc}", file=sys.stderr)
+        return 2
+    if not isinstance(inputs, dict):
+        print("ERROR --input must be a JSON object", file=sys.stderr)
+        return 2
+    key = Path(args.receipt_key) if args.receipt_key else None
+
+    async def go() -> int:
+        try:
+            harness = PluginHarness(args.path, settings=Settings.from_env(), receipt_key_path=key)
+            await harness.start()
+        except PluginLoadError as exc:
+            print(f"REFUSED {exc.name}: {exc.reason}")
+            return 1
+        try:
+            try:
+                record = await harness.run(args.operation, inputs, approve=not args.no_approve)
+            except ValueError as exc:
+                print(f"ERROR {exc}", file=sys.stderr)
+                return 2
+            out = {"state": record.state.value, "output": harness.output(record), "error": harness.error(record),
+                   "receipt": record.receipt.model_dump(mode="json") if record.receipt else None}
+            if args.json:
+                print(json.dumps(out, indent=2))
+            else:
+                print(f"state:   {out['state']}")
+                if out["error"]:
+                    print(f"error:   {out['error'].get('code')}: {out['error'].get('message')}")
+                print("output:  " + json.dumps(out["output"], indent=2).replace("\n", "\n         "))
+                print("receipt: " + json.dumps(out["receipt"], indent=2).replace("\n", "\n         "))
+            return 0 if record.state.value == "completed" else 1
+        finally:
+            await harness.close()
+
+    return asyncio.run(go())
+
+
 def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(prog="python -m orchestrator", description=__doc__,
                                      formatter_class=argparse.RawDescriptionHelpFormatter)
@@ -305,6 +418,25 @@ def main(argv: list[str] | None = None) -> int:
     vr.add_argument("--record", help="the request record JSON (GET /requests/{id}) to compare hashes with")
     vr.add_argument("--chain", help="JSON from GET /admin/receipts: check sequence and links")
     vr.set_defaults(func=cmd_verify_receipt)
+
+    pl = sub.add_parser("plugin", help="create, check and run tool plugins (docs/PLUGINS.md)")
+    plsub = pl.add_subparsers(dest="plugin_command", required=True)
+    pn = plsub.add_parser("new", help="create a plugin folder with a manifest, module, test and example input")
+    pn.add_argument("name", help="the plugin's name and tool id, e.g. word_count")
+    pn.add_argument("--dir", default="plugins", help="where to create it (default: plugins)")
+    pn.add_argument("--owner", default="Your team", help="owner named in plugin.json")
+    pn.set_defaults(func=cmd_plugin_new)
+    pc = plsub.add_parser("check", help="run the server's load checks on a plugin folder or a folder of plugins")
+    pc.add_argument("path")
+    pc.set_defaults(func=cmd_plugin_check)
+    pr = plsub.add_parser("run", help="run one operation through the full pipeline; prints output and receipt")
+    pr.add_argument("path", help="the plugin folder")
+    pr.add_argument("operation")
+    pr.add_argument("--input", default="{}", help="JSON object, or @file.json")
+    pr.add_argument("--receipt-key", help="sign the receipt with this Ed25519 key (python -m orchestrator receipt-key)")
+    pr.add_argument("--no-approve", action="store_true", help="leave sensitive operations waiting for approval")
+    pr.add_argument("--json", action="store_true", help="print one JSON object")
+    pr.set_defaults(func=cmd_plugin_run)
 
     args = parser.parse_args(argv)
     return args.func(args)

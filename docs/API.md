@@ -392,5 +392,7 @@ Discovery shows what is *registered*, not what you are *allowed* to use.
 | `POST /admin/tools/{tool_id}/enable` | route to it again |
 | `POST /admin/tools/health-check?tool_id=…` | run health checks now (all tools if `tool_id` is omitted); unhealthy tools drop out of routing |
 | `GET /admin/metrics` | request states and latency, executions, per-tool counts / success rate / retries / p50 / p95 latency, conflicts |
+| `GET /admin/plugins` | `{"plugin_dir", "loaded": [manifest summary per plugin], "rejected": [{"folder", "name", "reason"}]}` |
+| `POST /admin/plugins/reload` | unload every plugin and load `ORCH_PLUGIN_DIR` again; returns the same shape. Requests already running keep the instance they started with |
 
-Tools are registered in code (see [TOOLS.md](TOOLS.md)), not over HTTP.
+Tools are registered in code (see [TOOLS.md](TOOLS.md)) or installed as plugins by the operator (see [PLUGINS.md](PLUGINS.md)), not over HTTP.

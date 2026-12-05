@@ -86,6 +86,10 @@ All settings are environment variables. Invalid values stop the server at startu
 | `ORCH_LLM_JSON_MODE` | `auto` | Groq/Ollama output mode. `auto`: schema-enforced output where the provider supports it for the model (Groq: gpt-oss and a few others; local Ollama: any model), otherwise JSON mode with the schema in the instructions. `json_schema` / `json_object` force one |
 | `ORCH_LLM_EFFORT` | `medium` | `low` / `medium` / `high` / `xhigh` / `max` (Anthropic only) |
 | `ORCH_LLM_API_KEY` | unset | key for the planner's provider (and web search when it uses the same provider). Otherwise each SDK reads its own: `ANTHROPIC_API_KEY` / `ANTHROPIC_AUTH_TOKEN` / `ant auth login`, or `GEMINI_API_KEY` / `GOOGLE_API_KEY` (Google's SDK prefers `GOOGLE_API_KEY` if both are set), `GROQ_API_KEY`, `OPENAI_API_KEY` (OpenAI-compatible; not needed for a local server), `OLLAMA_API_KEY` (Ollama's cloud only). Tavily search always uses `TAVILY_API_KEY` |
+| `ORCH_PLUGIN_DIR` | unset | folder of tool plugin folders (`plugin.json` + one module each), loaded at startup and on `POST /admin/plugins/reload`; unset loads none. Plugins run in-process with the server's rights: install only code you have reviewed. See [PLUGINS.md](PLUGINS.md) |
+| `ORCH_PLUGIN_MAX_TIMEOUT_S` | `60` | a plugin whose operation declares a longer timeout is refused |
+| `ORCH_PLUGIN_MAX_OUTPUT_BYTES` | `1048576` | ceiling over every plugin's own `limits.max_output_bytes`; larger outputs fail the step |
+| `ORCH_PLUGIN_WORKERS` | `4` | calls one plugin may run at once; a call stuck past its timeout keeps its slot until it returns |
 | `ORCH_POLICY_PATH` | unset | grants file; unset → everything denied |
 | `ORCH_PRINCIPALS_PATH` | unset | API-key principals; unset → nobody authenticates |
 | `ORCH_ADMIN_ROLE` | `admin` | role name for administration |
@@ -152,6 +156,9 @@ PostgreSQL and Redis), deliberately deferred until it is needed.
       With `subprocess` (or `auto` when the sandbox is missing) code can read files the service
       account can read and use the network; grant `python_exec` only to trusted users then.
 - [ ] The file tool is limited to `ORCH_FILE_TOOL_ROOT`; keep nothing sensitive there.
+- [ ] Every plugin in `ORCH_PLUGIN_DIR` was reviewed before installing (it runs with the server's
+      file and network access), the folder is writable by the operator only, `check-config` warns about
+      no refused plugins, and grants name each plugin's operations and resources narrowly.
 - [ ] The chat page (`/ui`) is public static content; it needs a valid API key for everything it
       does. Serve it over TLS like the API, since users paste their key into it.
 - [ ] Upload grants are scoped (e.g. `file:users/{user_id}/*`) so users cannot read or overwrite

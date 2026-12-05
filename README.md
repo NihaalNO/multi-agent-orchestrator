@@ -390,7 +390,7 @@ push.
 | `ORCH_MAX_CONCURRENCY` | `8` | tool calls running at once |
 | `ORCH_AUDIT_LOG_PATH` | unset | write the audit trail to a JSON-lines file |
 
-All 32 settings are documented in [docs/DEPLOYMENT.md](docs/DEPLOYMENT.md#configuration).
+All 36 settings are documented in [docs/DEPLOYMENT.md](docs/DEPLOYMENT.md#configuration).
 
 ---
 
@@ -499,6 +499,7 @@ sequenceDiagram
 | `GET /tools` · `GET /tools/{id}` · `GET /capabilities` | any user | discover tools |
 | `POST /admin/tools/{id}/enable` · `POST /admin/tools/{id}/disable` · `POST /admin/tools/health-check` | admin | manage tools |
 | `GET /admin/metrics` | admin | success rates, retries, latency |
+| `GET /admin/plugins` · `POST /admin/plugins/reload` | admin | loaded and refused plugins; reload the plugin folder |
 
 Full details, error codes and the complete record format: [docs/API.md](docs/API.md).
 
@@ -701,6 +702,22 @@ Then grant it in the policy — registering a tool authorizes no one. Mark opera
 appropriate, and override `resource_for()` if the tool touches identifiable files or records.
 The step-by-step guide is [docs/TOOLS.md](docs/TOOLS.md).
 
+### Add a tool as a plugin
+
+To add a tool without touching the code base, package it as a plugin: a folder with a
+`plugin.json` manifest and one module, loaded from `ORCH_PLUGIN_DIR`. The manifest declares the
+tool's operations, access levels and the resources it may touch, and the loader refuses code that
+asks for more. Three commands take a new plugin to a run with a receipt:
+
+```powershell
+python -m orchestrator plugin new word_count --dir plugins
+python -m orchestrator plugin check plugins/word_count
+python -m orchestrator plugin run plugins/word_count count_words --input @plugins/word_count/example_input.json
+```
+
+Plugins are trusted code installed by the operator; they run in the server's process. The guide,
+the manifest reference and the trust model with its limits are in [docs/PLUGINS.md](docs/PLUGINS.md).
+
 ### Add a search backend or an LLM provider
 
 - **Search:** implement `name`, `search(query, max_results)` and `health_check()` and pass it to
@@ -790,7 +807,7 @@ Be aware of:
   there, use the API (`GET /workflows`, `POST /workflows/{id}/run`). Workflow parameters are set
   through the API too; the chat saves a workflow without them.
 - **Metrics reset on restart** (the audit log, if configured, is durable).
-- **No license file yet** — the default copyright rules apply until one is added.
+- **Proprietary.** See [LICENSE](LICENSE): all rights reserved; use needs a written agreement.
 
 The next phases are planned in [docs/ROADMAP.md](docs/ROADMAP.md): a Python sandbox, live progress
 and conversation memory (09); answers linked to their evidence, with signed, replayable receipts
@@ -807,5 +824,6 @@ tools under policy (13); provider scorecards (14).
 | [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md) | components, data contracts and every design decision with its reason |
 | [docs/API.md](docs/API.md) | every endpoint, status code and the full request record |
 | [docs/TOOLS.md](docs/TOOLS.md) | writing, registering and testing a tool; search backends |
+| [docs/PLUGINS.md](docs/PLUGINS.md) | tool plugins: quickstart, manifest, loader checks, trust model and limits, test harness |
 | [docs/DEPLOYMENT.md](docs/DEPLOYMENT.md) | all settings, Docker, durable state, monitoring, security checklist |
 | [docs/ROADMAP.md](docs/ROADMAP.md) | what is done, partial and still open, phase by phase |

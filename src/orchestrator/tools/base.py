@@ -79,6 +79,11 @@ class ToolAdapter(ABC):
         """
         return None
 
+    def out_of_scope(self, operation: str, resource: str | None) -> str | None:
+        """A reason to deny this call whatever the policy says, or ``None``. Plugins use it to
+        refuse resources outside the scope their manifest declares; built-in tools need not."""
+        return None
+
     async def health_check(self) -> bool:
         """Override for tools with external dependencies. Default: healthy."""
         return True

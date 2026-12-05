@@ -16,6 +16,7 @@ Request lifecycle over HTTP:
   POST /requests/{id}/run        run the previewed plan (optionally edited), or
   POST /requests/{id}/cancel     drop it
 Saved workflows (reviewed plans rerun without the planner): /workflows, see docs/API.md.
+Plugins (ORCH_PLUGIN_DIR): GET /admin/plugins, POST /admin/plugins/reload, see docs/PLUGINS.md.
 Status codes: 200 completed/failed, 202 awaiting approval, 4xx/5xx rejected (body is the record).
 """
 
@@ -23,6 +24,7 @@ Status codes: 200 completed/failed, 202 awaiting approval, 4xx/5xx rejected (bod
 # dependency aliases (PrincipalDep, AdminDep, ...) at route-definition time.
 import asyncio
 import json
+import logging
 import uuid
 from contextlib import asynccontextmanager
 from datetime import timedelta
@@ -57,7 +59,10 @@ from orchestrator.errors import (
     ToolNotFoundError,
     WorkflowNotFoundError,
 )
+from orchestrator.plugins import PluginLoader
 from orchestrator.workflows import WorkflowParameter
+
+_log = logging.getLogger(__name__)
 from orchestrator.observability.audit import AuditLog
 from orchestrator.observability.progress import ProgressHub
 from orchestrator.permissions import (
@@ -265,10 +270,16 @@ def create_app(
             workflows=state.workflows if state else None,
         )
 
+    plugins = PluginLoader(settings, audit)
+
     @asynccontextmanager
     async def lifespan(_: FastAPI) -> AsyncIterator[None]:
         if register_defaults:
             await register_default_tools(registry, settings)
+        if settings.plugin_dir is not None:
+            report = await plugins.load_all(registry)
+            for r in report.rejected:
+                _log.warning("plugin %s refused: %s", r.folder, r.reason)
         try:
             yield
         finally:
@@ -289,6 +300,7 @@ def create_app(
     app.state.approvals = approvals
     app.state.orchestrator = orchestrator
     app.state.metrics = metrics
+    app.state.plugins = plugins
 
     @app.exception_handler(OrchestratorError)
     async def _orchestrator_error(_: Request, exc: OrchestratorError) -> JSONResponse:
@@ -601,6 +613,18 @@ def create_app(
     async def disable_tool(tool_id: str, principal: AdminDep) -> dict[str, Any]:
         audit.record("admin.tool_disable", tool_id=tool_id, user_id=principal.user_id)
         return _descriptor_json(await registry.set_enabled(tool_id, False))
+
+    @app.get("/admin/plugins")
+    async def list_plugins(principal: AdminDep) -> dict[str, Any]:
+        """Loaded plugins (from their manifests) and refused ones with the reason."""
+        return plugins.report.to_dict()
+
+    @app.post("/admin/plugins/reload")
+    async def reload_plugins(principal: AdminDep) -> dict[str, Any]:
+        """Unload the plugins and load ORCH_PLUGIN_DIR again. Requests already running keep the
+        plugin instance they started with."""
+        audit.record("admin.plugins_reload", user_id=principal.user_id)
+        return (await plugins.load_all(registry)).to_dict()
 
     @app.get("/admin/metrics")
     async def get_metrics(principal: AdminDep) -> dict[str, Any]:
