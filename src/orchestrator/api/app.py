@@ -17,6 +17,7 @@ Request lifecycle over HTTP:
   POST /requests/{id}/cancel     drop it
 Saved workflows (reviewed plans rerun without the planner): /workflows, see docs/API.md.
 Plugins (ORCH_PLUGIN_DIR): GET /admin/plugins, POST /admin/plugins/reload, see docs/PLUGINS.md.
+Policy: GET /admin/policy, POST /admin/policy/simulate (re-check recent requests), see docs/API.md.
 Status codes: 200 completed/failed, 202 awaiting approval, 4xx/5xx rejected (body is the record).
 """
 
@@ -41,7 +42,7 @@ from orchestrator.observability import InMemoryAuditSink, JsonlAuditSink, Loggin
 from orchestrator import __version__
 from orchestrator.api.auth import ApiKeyAuthenticator
 from orchestrator.config import Settings
-from orchestrator.contracts import ApprovalStatus, Principal, ToolDescriptor
+from orchestrator.contracts import ApprovalStatus, PermissionGrant, Principal, ToolDescriptor
 from orchestrator.errors import (
     ApprovalRequiredError,
     ConfigurationError,
@@ -167,6 +168,12 @@ class SubmitBody(BaseModel):
     mode: Literal["auto", "code", "task"] = "auto"
     # Stop before anything runs: the record holds the plan and a preview (POST /requests/{id}/run).
     preview: bool = False
+
+
+class SimulateBody(BaseModel):
+    grants: list[PermissionGrant] = Field(description="The whole proposed policy, as in the policy file.")
+    limit: int = Field(default=500, ge=1, le=5000, description="How many recent requests to re-check.")
+    include_unchanged: bool = False
 
 
 class RunBody(BaseModel):
@@ -613,6 +620,29 @@ def create_app(
     async def disable_tool(tool_id: str, principal: AdminDep) -> dict[str, Any]:
         audit.record("admin.tool_disable", tool_id=tool_id, user_id=principal.user_id)
         return _descriptor_json(await registry.set_enabled(tool_id, False))
+
+    @app.get("/admin/policy")
+    async def get_policy(principal: AdminDep) -> dict[str, Any]:
+        """The grants in force, as loaded from ORCH_POLICY_PATH: the starting point for a proposal."""
+        from orchestrator.receipts import policy_digest
+
+        grants = permissions.policy.grants
+        return {"grants": [g.model_dump(mode="json") for g in grants], "sha256": policy_digest(grants)}
+
+    @app.post("/admin/policy/simulate")
+    async def simulate_policy(body: SimulateBody, principal: AdminDep) -> dict[str, Any]:
+        """Re-check recent requests under the current and a proposed policy. Nothing runs and
+        nothing changes; the proposal is not applied (edit the policy file for that)."""
+        from orchestrator.policy_sim import simulate
+
+        known = authenticator.principals() if hasattr(authenticator, "principals") else {}
+        report = simulate(
+            orchestrator.store.recent(body.limit), registry=registry, current=permissions.policy.grants,
+            proposed=body.grants, principal_for=known.get, include_unchanged=body.include_unchanged,
+        )
+        audit.record("admin.policy_simulate", user_id=principal.user_id, considered=report.considered,
+                     added=len(report.diff.added), removed=len(report.diff.removed), **report.counts)
+        return report.model_dump(mode="json")
 
     @app.get("/admin/plugins")
     async def list_plugins(principal: AdminDep) -> dict[str, Any]:

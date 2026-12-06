@@ -54,6 +54,29 @@ class PermissionGrant(BaseModel):
     description: str = ""
 
 
+DenialKind = Literal["no_grant", "access_level", "resource", "deny_rule", "sensitive", "tool_scope"]
+
+
+class DenialExplanation(BaseModel):
+    """Why a call was denied, in plain words, and the narrowest grant that would allow it.
+
+    It names only the caller's own grants and the tool they tried to use, so showing it to the
+    caller reveals nothing about other users or other tools."""
+
+    model_config = ConfigDict(frozen=True)
+
+    kind: DenialKind
+    tool_id: str
+    operation: str
+    resource: str | None = None
+    required_access: AccessLevel
+    message: str
+    suggested_grant: PermissionGrant | None = Field(
+        default=None, description="Add this to the policy to allow the call; None when no grant can (a deny "
+                                  "rule or the tool's own scope).")
+    how_to_request: str
+
+
 class PermissionDecision(BaseModel):
     model_config = ConfigDict(frozen=True)
 
@@ -66,6 +89,7 @@ class PermissionDecision(BaseModel):
     )
     reason: str
     matched_grant: PermissionGrant | None = None
+    explanation: DenialExplanation | None = None  # set on denials
 
 
 @runtime_checkable

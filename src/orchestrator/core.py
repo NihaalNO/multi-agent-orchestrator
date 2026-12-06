@@ -183,6 +183,8 @@ class RequestRecord(BaseModel):
     preview: PlanPreview | None = None  # what the plan will do, when it was previewed (see plans.py)
     plan_edits: PlanEdits | None = None  # what the user changed before running a preview
     workflow: WorkflowRun | None = None  # the saved workflow this request ran (see workflows.py)
+    # The planner's plan when routing or authorization refused it; policy simulation re-checks it.
+    proposed_plan: ExecutionPlan | None = None
 
     @property
     def pending_approvals(self) -> dict[str, str]:
@@ -221,6 +223,10 @@ class RequestStore:
 
     def bind_key(self, user_id: str, key: str, request_id: str) -> None:
         self._keys[(user_id, key)] = request_id
+
+    def recent(self, limit: int = 500) -> list[RequestRecord]:
+        """The most recently updated records, newest first."""
+        return sorted(self._records.values(), key=lambda r: r.updated_at, reverse=True)[:limit]
 
 
 async def register_default_tools(
@@ -297,6 +303,8 @@ def build_summary(record: RequestRecord) -> str:
         lines.append("Edited before running: " + "; ".join(parts) + ".")
     if record.error is not None:
         lines.append(f"Reason: {record.error.message} ({record.error.code}).")
+        for e in record.error.details.get("explanations") or ():
+            lines.append(f"Why: {e['message']} {e['how_to_request']}")
     report = record.report
     if report is not None:
         lines.append(f"Execution status: {report.status.value}.")
@@ -307,6 +315,9 @@ def build_summary(record: RequestRecord) -> str:
             line = f"- {r.task_id} [{where}]: {r.status.value}{timing}{extra}"
             if r.error is not None and r.status != TaskStatus.SUCCEEDED:
                 line += f" — {r.error.message}"
+                why = r.error.details.get("explanation")
+                if why:
+                    line += f". Why: {why['message']} {why['how_to_request']}"
             lines.append(line)
         escalated = [c for c in report.conflicts if c.escalated]
         if report.conflicts:
@@ -455,8 +466,10 @@ class Orchestrator:
                 )
         except OrchestratorError as exc:
             stages.append(StageTiming(stage="plan_route_authorize", duration_ms=self._ms(t)))
+            refused = getattr(exc, "proposal", None)
             return self._finish(record, started, stages, state=RequestState.REJECTED,
-                                error=ErrorInfo.from_exception(exc))
+                                error=ErrorInfo.from_exception(exc),
+                                proposed_plan=refused.plan if refused is not None else None)
         except Exception as exc:  # a bug: record it, never leave the request stuck in RUNNING
             stages.append(StageTiming(stage="plan_route_authorize", duration_ms=self._ms(t)))
             self._finish(record, started, stages, state=RequestState.FAILED, error=ErrorInfo.from_exception(exc))
@@ -590,7 +603,7 @@ class Orchestrator:
         routed = self._route_stored(record, plan, principal, stages)
         if isinstance(routed, OrchestratorError):
             return self._finish(record, started, stages, state=RequestState.REJECTED,
-                                error=ErrorInfo.from_exception(routed))
+                                error=ErrorInfo.from_exception(routed), proposed_plan=plan)
         return await self._execute(routed, principal, started, stages, idempotency_key=idempotency_key)
 
     async def cancel(self, request_id: str, principal: Principal) -> RequestRecord:
@@ -733,7 +746,7 @@ class Orchestrator:
         routed = self._route_stored(record, plan, principal, stages)
         if isinstance(routed, OrchestratorError):
             return self._finish(record, started, stages, state=RequestState.REJECTED,
-                                error=ErrorInfo.from_exception(routed))
+                                error=ErrorInfo.from_exception(routed), proposed_plan=plan)
         if preview:
             routed_plan = RoutedPlan(plan=routed.plan, decisions=routed.routing, unrouted=routed.unrouted,
                                      unsupported=routed.unsupported)

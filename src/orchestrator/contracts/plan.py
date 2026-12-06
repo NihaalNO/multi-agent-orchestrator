@@ -20,6 +20,7 @@ from typing import Any, Literal
 
 from pydantic import BaseModel, ConfigDict, Field, model_validator
 
+from orchestrator.contracts.permissions import DenialExplanation
 from orchestrator.contracts.tools import CAPABILITY_PATTERN, IDENTIFIER_PATTERN
 from orchestrator.errors import PlanCycleError, UnknownDependencyError
 
@@ -241,6 +242,7 @@ class UnroutedTask(BaseModel):
     capability: str
     kind: Literal["no_provider", "unavailable", "denied", "dependency"]
     reason: str
+    explanations: tuple[DenialExplanation, ...] = ()  # "denied": why, per tool the user can see
 
 
 class RoutedPlan(BaseModel):

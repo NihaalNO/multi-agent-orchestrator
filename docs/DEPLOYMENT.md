@@ -42,6 +42,9 @@ and `openai` for Groq/Ollama); installing from it reproduces the tested set. A p
 | `python -m orchestrator hash-key` | hash a key typed at a hidden prompt (or piped on stdin) |
 | `python -m orchestrator hash-key --generate` | create a new random key and print it with its hash |
 | `python -m orchestrator check-config` | load settings, policy and principals; print errors and warnings; exit 1 on errors |
+| `python -m orchestrator policy simulate <proposed.json>` | re-check recent requests under a proposed policy file; see [Testing a policy change](#testing-a-policy-change) |
+| `python -m orchestrator policy explain <user> <tool> <operation> [--resource R \| --input JSON]` | allowed or denied, why, and the grant that would allow it |
+| `python -m orchestrator plugin new \| check \| run` | create, check and run tool plugins; see [PLUGINS.md](PLUGINS.md) |
 
 `check-config` warns about the common mistakes: no principals (nobody can log in), no grants
 (everything denied), no admin or approver, example placeholder hashes still present, and a Claude
@@ -99,6 +102,45 @@ All settings are environment variables. Invalid values stop the server at startu
 | `ORCH_AUDIT_LOG_PATH` | unset | append audit events as JSON lines to this file |
 | `ORCH_AUDIT_TO_LOG` | `false` | also write audit events to the application log (stdout) |
 | `ORCH_LOG_LEVEL` | `info` | `debug` / `info` / `warning` / `error` |
+
+## Testing a policy change
+
+Before replacing the policy file, see what the new one would do to real traffic:
+
+```powershell
+python -m orchestrator policy simulate config/policy.proposed.json
+```
+
+```
+This change would allow 14 more requests and block 2. 3 requests could not be re-checked.
+grants: 1 added, 1 removed; 497 of 500 recent requests re-checked
+
+NEWLY BLOCKED     9f3c… bob 2026-12-04 10:12 (allowed -> denied)  'average revenue in shared/q1.csv'
+    load [file_processing.read_csv on file:shared/q1.csv]: allowed -> denied: no grant covers the resource …
+```
+
+It reads the current policy, principals and past requests from `ORCH_POLICY_PATH`,
+`ORCH_PRINCIPALS_PATH` and `ORCH_STATE_PATH` (or `--policy`, `--principals`, `--state`), registers
+the same tools the server would (web search with an offline stand-in, plugins from
+`ORCH_PLUGIN_DIR`), and re-checks the last `--limit` requests (500) under both policies. It is
+safe to run next to a live server: it only reads the state file, runs no tool and calls no LLM.
+`--json` prints the full report; `--include-unchanged` lists every request. The same report is
+available to admins as `POST /admin/policy/simulate` ([API.md](API.md#post-adminpolicysimulate)).
+
+To answer "why can't Alice do this?":
+
+```powershell
+python -m orchestrator policy explain alice file_processing read_csv --resource file:shared/restricted/pay.csv
+```
+
+```
+DENIED  alice (roles: analyst) may not use file_processing.read_csv on file:shared/restricted/pay.csv: denied by rule for role:analyst: …
+why:    A rule for role:analyst blocks file_processing.read_csv on file:shared/restricted/pay.csv: ...except shared/restricted.
+fix:    This is blocked on purpose. Ask an admin if you need an exception.
+```
+
+Users see the same explanation in the chat and in the request record when they are denied,
+with the narrowest grant that would allow the call ([API.md](API.md#permission-denials-explain-themselves)).
 
 ## Monitoring and logging
 

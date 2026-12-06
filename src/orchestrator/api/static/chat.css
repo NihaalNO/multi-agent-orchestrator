@@ -173,6 +173,12 @@ code, pre { font-family: var(--mono); font-size: var(--t-meta); }
 .callout strong { display: block; margin-bottom: var(--s1); }
 .callout ul { margin: 0; padding-left: 18px; }
 .callout p { margin: 0; }
+.why-denied p + p.hint { color: var(--ink-2); margin-top: var(--s1); }
+.why-denied p.hint + p, .why-denied details + p { margin-top: var(--s3); }
+.why-denied details.grant { margin-top: var(--s2); }
+.why-denied details.grant summary { cursor: pointer; font-weight: 600; }
+.why-denied details.grant pre { margin: var(--s2) 0; white-space: pre-wrap; }
+.why-denied .actions { display: flex; align-items: center; gap: var(--s2); }
 
 details.block { border-top: 1px solid var(--rule); }
 details.block > summary {

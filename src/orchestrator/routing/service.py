@@ -90,14 +90,16 @@ class RoutingService:
                            planner=proposal.planner, tasks=[t.task_id for t in proposal.plan.tasks] if proposal.plan else [],
                            unsupported=list(proposal.unsupported))
         router = CapabilityRouter(
-            self._registry, self._audit, candidate_filter=self._permissions.candidate_filter(principal)
+            self._registry, self._audit, candidate_filter=self._permissions.candidate_filter(principal),
+            explainer=self._permissions.denial_explainer(principal),
         )
         routed = router.route(proposal, allow_partial=allow_partial)
         authorization = self._permissions.authorize_plan(principal, routed, request_id=request_id)
         if not authorization.allowed:
             raise PermissionDeniedError(
                 "plan contains operations the user is not permitted to perform",
-                details={"denied": {t: authorization.decisions[t].reason for t in authorization.denied}},
+                details={"denied": {t: authorization.decisions[t].reason for t in authorization.denied},
+                         "explanations": _explanations(authorization)},
             )
         return RoutingOutcome(proposal=proposal, routed=routed, authorization=authorization)
 
@@ -168,8 +170,18 @@ class RoutingService:
             tasks=[t.task_id for t in proposal.plan.tasks] if proposal.plan else [],
             unsupported=list(proposal.unsupported),
         )
+        try:
+            return self._route_planned(proposal, principal, catalog, request, allow_partial)
+        except (NoMatchingToolError, PermissionDeniedError) as exc:
+            # Kept on the rejected record, so a policy simulation can re-check what was asked for.
+            exc.proposal = proposal  # type: ignore[attr-defined]
+            raise
+
+    def _route_planned(self, proposal: PlanProposal, principal: Principal, catalog: ToolCatalog,
+                       request: PlanningRequest, allow_partial: bool) -> "RoutingOutcome":
         router = CapabilityRouter(
-            self._registry, self._audit, candidate_filter=self._permissions.candidate_filter(principal)
+            self._registry, self._audit, candidate_filter=self._permissions.candidate_filter(principal),
+            explainer=self._permissions.denial_explainer(principal),
         )
         try:
             routed = router.route(proposal, allow_partial=allow_partial)
@@ -188,6 +200,17 @@ class RoutingService:
             # Defence in depth: the router's filter should already have prevented this.
             raise PermissionDeniedError(
                 "plan contains operations the user is not permitted to perform",
-                details={"denied": {t: authorization.decisions[t].reason for t in authorization.denied}},
+                details={"denied": {t: authorization.decisions[t].reason for t in authorization.denied},
+                         "explanations": _explanations(authorization)},
             )
         return RoutingOutcome(proposal=proposal, routed=routed, authorization=authorization)
+
+
+def _explanations(authorization) -> list[dict]:
+    """Per denied task: why, and the grant that would allow it (JSON-ready)."""
+    out = []
+    for task_id in authorization.denied:
+        e = authorization.decisions[task_id].explanation
+        if e is not None:
+            out.append({"task_id": task_id, **e.model_dump(mode="json", exclude_none=True)})
+    return out

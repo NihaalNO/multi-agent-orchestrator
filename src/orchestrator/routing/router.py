@@ -33,10 +33,12 @@ from orchestrator.contracts import (
     find_refs,
 )
 from orchestrator.errors import InputValidationError, NoMatchingToolError, PermissionDeniedError
+from orchestrator.contracts.permissions import DenialExplanation
 from orchestrator.observability.audit import AuditLog
 from orchestrator.registry.registry import ToolRegistry
 
 CandidateFilter = Callable[[CapabilityMatch, TaskSpec], bool]
+DenialExplainer = Callable[[CapabilityMatch, TaskSpec], DenialExplanation | None]
 
 
 def _label(m: CapabilityMatch) -> str:
@@ -50,10 +52,12 @@ class CapabilityRouter:
         audit: AuditLog | None = None,
         *,
         candidate_filter: CandidateFilter | None = None,
+        explainer: DenialExplainer | None = None,
     ) -> None:
         self._registry = registry
         self._audit = audit or AuditLog()
         self._filter = candidate_filter
+        self._explainer = explainer
 
     def candidates(self, task: TaskSpec) -> list[CapabilityMatch]:
         """Available candidates for the task's capability that the filter permits for this
@@ -82,9 +86,13 @@ class CapabilityRouter:
 
         if (unrouted or proposal.unsupported or plan is None) and not allow_partial:
             details = {
-                "unrouted": [u.model_dump() for u in unrouted],
+                "unrouted": [u.model_dump(mode="json", exclude={"explanations"}) for u in unrouted],
                 "unsupported": list(proposal.unsupported),
             }
+            explanations = [{"task_id": u.task_id, **e.model_dump(mode="json", exclude_none=True)}
+                            for u in unrouted for e in u.explanations]
+            if explanations:
+                details["explanations"] = explanations
             self._audit.record("routing.failed", request_id=proposal.request_id, **details)
             # A permission denial is reported as such, not disguised as a missing tool.
             if any(u.kind == "denied" for u in unrouted):
@@ -145,7 +153,13 @@ class CapabilityRouter:
         if chosen is None:
             if not candidates:
                 kind, reason = self._why_none(task.capability)
-                return UnroutedTask(task_id=task.task_id, capability=task.capability, kind=kind, reason=reason)
+                explanations: tuple = ()
+                if kind == "denied" and self._explainer is not None:
+                    found = (self._explainer(m, task) for m in
+                             self._registry.find_by_capability(task.capability, available_only=True))
+                    explanations = tuple(e for e in found if e is not None)
+                return UnroutedTask(task_id=task.task_id, capability=task.capability, kind=kind, reason=reason,
+                                    explanations=explanations)
             chosen = candidates[0]
 
         if not find_refs(task.inputs):

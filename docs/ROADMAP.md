@@ -198,12 +198,12 @@ an unchanged request reproduces its outputs.
 | Preview before running | ✅ | `orchestrator/plans.py`, `preview` on `POST /requests`, `POST /requests/{id}/run` and `/cancel`, chat "Preview the plan first": steps, tools, files read and changed, approvals, expected time and cost, computed by code; untick steps (dependents follow) or edit inputs; routed and authorized again at run time, never re-planned. Verified live with Groq: an edit pointing a read at another user's folder was refused at run time |
 | Saved workflows | ✅ | `orchestrator/workflows.py`, `/workflows` endpoints, chat "Save as workflow" and the rail list: saved from a fully successful request, reviewed by an admin other than the author, rerun with no planner and no answer writer under the runner's permissions, typed parameters, SQLite storage, `workflow_sha256` on receipts. Verified live: the saved Groq plan reran in 0.8 s against 3.1 s for the original, with the same figure |
 
-## Phase 12 — Policy you can test  ⬜
+## Phase 12 — Policy you can test  ✅
 
 | Item | Status | Notes |
 |---|---|---|
-| Policy simulation | ⬜ | replay recent requests against a proposed policy: "this change would allow 14 more requests and block 2" |
-| Denial explanations | ⬜ | every denial names the missing grant and how to request it |
+| Policy simulation | ✅ | `orchestrator/policy_sim.py`, `POST /admin/policy/simulate`, `GET /admin/policy`, `python -m orchestrator policy simulate`: recent requests re-checked under the current and a proposed policy ("This change would allow 14 more requests and block 2"), per request and step with reasons; rejected requests keep the planner's plan so they can be re-checked; requests the planner could not plan are counted as not re-checkable. No tool runs, no LLM call |
+| Denial explanations | ✅ | every denial (routing, authorization, run-time check, plugin scope) carries its kind, a plain sentence and the narrowest grant that would allow the call, or says that no grant can; shown in the chat with a Copy grant button, in the summary, and by `policy explain`. Tools hidden from a user stay unmentioned |
 
 ## Phase 13 — More planners and tools, same rules  ⬜
 

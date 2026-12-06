@@ -169,9 +169,12 @@ class ExecutionEngine:
             decision = self._permissions.check(run.principal, tool_id, op_name, args,
                                                request_id=run.request_id, task_id=task.task_id)
             if not decision.allowed or decision.provisional or pending:
+                details: dict[str, Any] = {"tool_id": tool_id, "operation": op_name}
+                if not decision.allowed and decision.explanation is not None:
+                    details["explanation"] = decision.explanation.model_dump(mode="json", exclude_none=True)
                 raise PermissionDeniedError(
                     decision.reason if not decision.allowed else "resource could not be determined",
-                    details={"tool_id": tool_id, "operation": op_name},
+                    details=details,
                 )
         except OrchestratorError as exc:
             return finish(status_for(exc), error=ErrorInfo.from_exception(exc))
