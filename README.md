@@ -500,6 +500,7 @@ sequenceDiagram
 | `POST /admin/tools/{id}/enable` · `POST /admin/tools/{id}/disable` · `POST /admin/tools/health-check` | admin | manage tools |
 | `GET /admin/metrics` | admin | success rates, retries, latency |
 | `GET /admin/plugins` · `POST /admin/plugins/reload` | admin | loaded and refused plugins; reload the plugin folder |
+| `GET /admin/policy` · `POST /admin/policy/simulate` | admin | the grants in force; what a proposed policy would allow and block on recent requests |
 
 Full details, error codes and the complete record format: [docs/API.md](docs/API.md).
 

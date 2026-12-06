@@ -28,6 +28,14 @@ class ApiKeyAuthenticator:
             for r in records
         ]
 
+    def principals(self) -> dict[str, Principal]:
+        """Every known user with their roles (a user with several keys gets the union)."""
+        out: dict[str, Principal] = {}
+        for _, p in self._records:
+            known = out.get(p.user_id)
+            out[p.user_id] = p if known is None else Principal(user_id=p.user_id, roles=known.roles | p.roles)
+        return out
+
     def authenticate(self, authorization: str | None) -> Principal | None:
         if not authorization:
             return None

@@ -4,6 +4,7 @@ from orchestrator.contracts.context import ExecutionContext
 from orchestrator.contracts.permissions import (
     ApprovalRequest,
     ApprovalStatus,
+    DenialExplanation,
     PermissionDecision,
     PermissionGrant,
     PermissionPolicy,
@@ -61,6 +62,7 @@ __all__ = [
     "InputRef",
     "IsolationLevel",
     "OperationSpec",
+    "DenialExplanation",
     "PermissionDecision",
     "PermissionGrant",
     "PermissionPolicy",

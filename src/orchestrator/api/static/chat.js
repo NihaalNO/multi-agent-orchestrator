@@ -88,6 +88,33 @@ function plainError(error) {
   return PLAIN_ERRORS[error.code] || error.message || error.code;
 }
 
+// The narrowest grant that would allow a denied call, without fields left at their defaults.
+function grantText(g) {
+  const defaults = { effect: "allow", operation: "*", tool_id: "*", max_access: "read", resources: [], allow_sensitive: false, description: "" };
+  const out = {};
+  for (const [k, v] of Object.entries(g)) {
+    if (JSON.stringify(v) !== JSON.stringify(defaults[k])) out[k] = v;
+  }
+  return JSON.stringify(out, null, 2);
+}
+
+// Why a call was denied and what to ask for (DenialExplanation from the server).
+function whyDenied(explanations) {
+  const items = (explanations || []).filter(Boolean);
+  if (!items.length) return null;
+  const box = el("div", { class: "why-denied" });
+  for (const e of items) {
+    box.append(el("p", { text: e.message }), el("p", { class: "hint", text: e.how_to_request }));
+    if (e.suggested_grant) {
+      const text = grantText(e.suggested_grant);
+      const [copy, copied] = copyButton("Copy grant", () => text);
+      box.append(el("details", { class: "grant" },
+        el("summary", { text: "The grant to ask for" }), el("pre", { text }), el("div", { class: "actions" }, copy, copied)));
+    }
+  }
+  return box;
+}
+
 function plainAnswerNote(note) {
   if (/RateLimit/i.test(note)) return "the writing model is busy right now (rate limit). Your results are below.";
   return note;
@@ -587,7 +614,11 @@ function traceRow(result, task, maxMs) {
   if (inputs && typeof inputs.code === "string") { io.append(el("h4", { text: "Code" }), el("pre", { text: inputs.code })); delete inputs.code; }
   if (inputs && Object.keys(inputs).length) io.append(el("h4", { text: "Inputs" }), el("pre", { text: short(inputs, 1500) }));
   if (result.output) io.append(el("h4", { text: "Output" }), el("pre", { text: short(result.output, 2500) }));
-  if (result.error) io.append(el("h4", { text: "What went wrong" }), el("pre", { text: result.error.message || result.error.code }));
+  if (result.error) {
+    io.append(el("h4", { text: "What went wrong" }), el("pre", { text: result.error.message || result.error.code }));
+    const why = whyDenied([result.error.details && result.error.details.explanation]);
+    if (why) io.append(why);
+  }
   const details = el("details", {}, el("summary", { "aria-label": `Show inputs and output of ${result.task_id}` }, ...head, bar), io);
   return el("li", { class: result.status }, details);
 }
@@ -659,8 +690,9 @@ async function renderRecord(turn, record, status) {
 
   if (record.state === "rejected") {
     const can = canSentence();
+    const why = whyDenied(record.error && record.error.details && record.error.details.explanations);
     main.append(el("div", { class: "callout bad" }, el("strong", { text: plainError(record.error) }),
-      el("p", { text: [can || "", "Try rephrasing, or ask about an uploaded file or the web."].filter(Boolean).join(" ") })));
+      why || el("p", { text: [can || "", "Try rephrasing, or ask about an uploaded file or the web."].filter(Boolean).join(" ") })));
   }
   if (record.state === "previewed") {
     main.append(previewCard(turn, record));

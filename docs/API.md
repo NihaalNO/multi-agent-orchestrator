@@ -34,6 +34,29 @@ again later may succeed (for example `planner_unavailable`).
 Rejected *requests* (below) are the exception: their body is the full request record, with the
 error inside it.
 
+### Permission denials explain themselves
+
+A `permission_denied` error carries `details.explanations`, one per denied step, and a step
+denied at run time (its resource was only known then) carries `details.explanation` on its
+`task_results` error:
+
+```jsonc
+{"task_id": "load", "kind": "resource",   // no_grant | access_level | resource | deny_rule | sensitive | tool_scope
+ "tool_id": "file_processing", "operation": "read_csv", "resource": "file:users/bob/q1.csv",
+ "required_access": "read",
+ "message": "Your grants for file_processing.read_csv cover file:users/alice/*, file:shared/*, not file:users/bob/q1.csv.",
+ "suggested_grant": {"subject": "user:alice", "tool_id": "file_processing", "operation": "read_csv",
+                     "max_access": "read", "resources": ["file:users/bob/q1.csv"], "...": "..."},
+ "how_to_request": "Ask an admin to add this grant to the policy."}
+```
+
+`suggested_grant` is the narrowest grant that allows exactly that call: this user, this tool and
+operation, its access level, this resource. It is `null` when no grant can help: a deny rule
+blocked the call (`deny_rule`), or the tool itself refuses the resource (`tool_scope`, a
+plugin's declared scope). Explanations name only the caller's own grants and tools their grants
+name or they can use somewhere; a tool hidden from them stays unmentioned. The record's
+`summary` repeats them as `Why: …` lines.
+
 ---
 
 ## Requests
@@ -97,6 +120,8 @@ Returned by all request endpoints.
     "uncertainty": ["Not attempted: web_search (…)."]
   },
   "error": null,                      // set when state is rejected / failed
+  "proposed_plan": null,              // rejected by routing or authorization: the planner's plan, kept so a
+                                      // policy simulation can re-check it
   "summary": "Request 25a2…: completed.\n- load_file [file_processing.read_csv]: succeeded, 8 ms\n…",
   "stages": [{"stage": "plan_route_authorize", "duration_ms": 1.6}, {"stage": "execute", "duration_ms": 218.7},
              {"stage": "resolve", "duration_ms": 0.5}, {"stage": "total", "duration_ms": 220.9}],
@@ -394,5 +419,45 @@ Discovery shows what is *registered*, not what you are *allowed* to use.
 | `GET /admin/metrics` | request states and latency, executions, per-tool counts / success rate / retries / p50 / p95 latency, conflicts |
 | `GET /admin/plugins` | `{"plugin_dir", "loaded": [manifest summary per plugin], "rejected": [{"folder", "name", "reason"}]}` |
 | `POST /admin/plugins/reload` | unload every plugin and load `ORCH_PLUGIN_DIR` again; returns the same shape. Requests already running keep the instance they started with |
+| `GET /admin/policy` | the grants in force, `{"grants": [...], "sha256": "sha256:…"}` (the hash receipts record as `policy_sha256`) |
+| `POST /admin/policy/simulate` | re-check recent requests under a proposed policy; see below. Applies nothing |
+
+### `POST /admin/policy/simulate`
+
+```json
+{"grants": [ ...the whole proposed policy... ], "limit": 500, "include_unchanged": false}
+```
+
+Every one of the `limit` most recently updated requests is re-checked under the current and the
+proposed grants, with the same tools, users and roles and the same planned steps, so every
+difference is caused by the policy change. Nothing runs, no LLM is called, nothing is audited
+except the simulation itself (`admin.policy_simulate`).
+
+```jsonc
+{
+  "summary": "This change would allow 14 more requests and block 2. 3 could not be re-checked.",
+  "considered": 500, "simulated": 497,
+  "counts": {"newly_allowed": 14, "newly_blocked": 2, "approval_added": 0, "approval_removed": 1, "unchanged": 480},
+  "diff": {"added": [/* grants */], "removed": [/* grants */]},
+  "requests": [{                                   // changed ones, newly blocked first
+    "request_id": "…", "user_id": "bob", "created_at": "…", "state": "completed", "text": "first 120 chars",
+    "before": "allowed", "after": "denied", "change": "newly_blocked",   // outcomes: allowed | approval | denied
+    "steps": [{"task_id": "load", "capability": "file.read.csv", "tool_id": "file_processing",
+               "operation": "read_csv", "resource": "file:shared/q1.csv", "provisional": false,
+               "before": "allowed", "after": "denied", "before_reason": "…", "after_reason": "…",
+               "explanation": {/* as above */}}]
+  }],
+  "skipped": [{"request_id": "…", "user_id": "…", "reason": "…"}],
+  "skipped_reasons": {"no plan to re-check (…)": 3}
+}
+```
+
+Re-checked: routed steps with their planned inputs, and plans that routing or authorization
+refused (`proposed_plan`; every available provider of the step's capability is tried, as the
+router would). A step whose input refers to an earlier step's output has no resource yet;
+resource-scoped grants then match provisionally (`"provisional": true`). Not re-checked, with the
+reason: requests with no plan (the planner produced none, or the tools it needed were hidden from
+it, so only asking it again would tell), users no longer in the principals file, and tools no
+longer registered. Users' roles come from the principals file as it is now.
 
 Tools are registered in code (see [TOOLS.md](TOOLS.md)) or installed as plugins by the operator (see [PLUGINS.md](PLUGINS.md)), not over HTTP.

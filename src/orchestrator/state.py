@@ -153,6 +153,10 @@ class SqliteRequestStore(RequestStore):
             (user_id, key, request_id),
         )
 
+    def recent(self, limit: int = 500) -> list[RequestRecord]:
+        rows = self._db.execute("SELECT data FROM requests ORDER BY updated_at DESC LIMIT ?", (limit,))
+        return [RequestRecord.model_validate_json(data) for (data,) in rows]
+
     def recover_interrupted(self) -> list[str]:
         """Mark requests left ``running`` by a previous process as failed. Returns their ids."""
         recovered = []

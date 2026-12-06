@@ -8,6 +8,8 @@
   plugin new     create a plugin folder to start from
   plugin check   run the server's checks on a plugin folder (or a folder of plugins)
   plugin run     run one plugin operation through the full pipeline and print its receipt
+  policy simulate  re-check recent requests under a proposed policy: what it would allow and block
+  policy explain   why a user may or may not use a tool operation, and the grant that would allow it
 """
 
 from __future__ import annotations
@@ -389,6 +391,133 @@ def cmd_plugin_run(args: argparse.Namespace) -> int:
     return asyncio.run(go())
 
 
+def _policy_registry(settings: Settings):
+    """The tools the server would register, without contacting any provider: search is
+    registered with an offline stand-in (same spec), plugins from ORCH_PLUGIN_DIR."""
+    import asyncio
+
+    from orchestrator.core import register_default_tools
+    from orchestrator.plugins import PluginLoader
+    from orchestrator.registry import ToolRegistry
+    from orchestrator.tools import StaticSearchBackend
+
+    async def build() -> ToolRegistry:
+        registry = ToolRegistry()
+        stand_in = StaticSearchBackend([]) if settings.search_backend != "none" else None
+        await register_default_tools(registry, settings, search_backend=stand_in)
+        if settings.plugin_dir is not None:
+            await PluginLoader(settings).load_all(registry)
+        return registry
+
+    return asyncio.run(build())
+
+
+def _policy_inputs(args: argparse.Namespace):
+    from pathlib import Path
+
+    from orchestrator.permissions import load_grants, load_principals
+
+    settings = Settings.from_env()
+    policy = Path(args.policy) if args.policy else settings.policy_path
+    principals = Path(args.principals) if args.principals else settings.principals_path
+    if principals is None:
+        raise ConfigurationError("no principals file: set ORCH_PRINCIPALS_PATH or pass --principals")
+    current = load_grants(policy) if policy else []
+    from orchestrator.contracts import Principal
+
+    users: dict[str, Principal] = {}
+    for r in load_principals(principals):
+        known = users.get(r.user_id)
+        roles = frozenset(r.roles) | (known.roles if known else frozenset())
+        users[r.user_id] = Principal(user_id=r.user_id, roles=roles)
+    return settings, current, users
+
+
+def cmd_policy_simulate(args: argparse.Namespace) -> int:
+    import json
+    from pathlib import Path
+
+    from orchestrator.permissions import load_grants
+    from orchestrator.policy_sim import simulate
+    from orchestrator.state import SqliteRequestStore, StateDB
+
+    try:
+        settings, current, users = _policy_inputs(args)
+        proposed = load_grants(Path(args.proposed))
+        state = Path(args.state) if args.state else settings.state_path
+        if state is None or not state.is_file():
+            raise ConfigurationError("no state file with past requests: set ORCH_STATE_PATH or pass --state")
+    except ConfigurationError as exc:
+        print(f"ERROR {exc.message}", file=sys.stderr)
+        return 2
+    # Read the request store directly: open_state() would mark a running server's requests failed.
+    records = SqliteRequestStore(StateDB(state)).recent(args.limit)
+    report = simulate(records, registry=_policy_registry(settings), current=current, proposed=proposed,
+                      principal_for=users.get, include_unchanged=args.include_unchanged)
+    if args.json:
+        print(json.dumps(report.model_dump(mode="json"), indent=2))
+        return 0
+    print(report.summary)
+    print(f"grants: {len(report.diff.added)} added, {len(report.diff.removed)} removed; "
+          f"{report.simulated} of {report.considered} recent requests re-checked")
+    for r in report.requests:
+        print(f"\n{r.change.replace('_', ' ').upper():17} {r.request_id} {r.user_id} {r.created_at:%Y-%m-%d %H:%M} "
+              f"({r.before} -> {r.after})  {r.text!r}")
+        for st in r.steps:
+            where = f"{st.tool_id}.{st.operation}" if st.tool_id else st.capability
+            on = f" on {st.resource}" if st.resource else ""
+            print(f"    {st.task_id} [{where}{on}]: {st.before} -> {st.after}: {st.after_reason}")
+    for reason, n in sorted(report.skipped_reasons.items(), key=lambda kv: -kv[1]):
+        print(f"\nnot re-checked ({n}): {reason}")
+    return 0
+
+
+def cmd_policy_explain(args: argparse.Namespace) -> int:
+    import json
+
+    from orchestrator.permissions import GrantPolicy, PermissionManager
+
+    try:
+        settings, current, users = _policy_inputs(args)
+    except ConfigurationError as exc:
+        print(f"ERROR {exc.message}", file=sys.stderr)
+        return 2
+    principal = users.get(args.user)
+    if principal is None:
+        print(f"ERROR no user {args.user!r} in the principals file", file=sys.stderr)
+        return 2
+    registry = _policy_registry(settings)
+    if args.tool not in registry or registry.get(args.tool).spec.operation(args.operation) is None:
+        print(f"ERROR {args.tool}.{args.operation} is not a registered tool operation", file=sys.stderr)
+        return 2
+    try:
+        inputs = json.loads(args.input)
+    except ValueError as exc:
+        print(f"ERROR --input is not JSON: {exc}", file=sys.stderr)
+        return 2
+    manager = PermissionManager(GrantPolicy(current), registry)
+    if args.resource is not None:
+        spec = registry.get(args.tool).spec
+        decision = manager.policy.check(principal, spec, spec.operation(args.operation), args.resource)
+        resource = args.resource
+    else:
+        decision = manager.check(principal, args.tool, args.operation, inputs, audit=False)
+        resource, _ = manager.resource_for(args.tool, args.operation, inputs)
+    target = f"{args.tool}.{args.operation}" + (f" on {resource}" if resource else "")
+    roles = ", ".join(sorted(principal.roles)) or "none"
+    if decision.allowed:
+        print(f"ALLOWED {args.user} (roles: {roles}) may use {target}: {decision.reason}")
+        return 0
+    print(f"DENIED  {args.user} (roles: {roles}) may not use {target}: {decision.reason}")
+    e = decision.explanation
+    if e is not None:
+        print(f"why:    {e.message}")
+        print(f"fix:    {e.how_to_request}")
+        if e.suggested_grant is not None:
+            print("grant:  " + json.dumps(e.suggested_grant.model_dump(mode="json", exclude_defaults=True)))
+    return 1
+
+
 def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(prog="python -m orchestrator", description=__doc__,
                                      formatter_class=argparse.RawDescriptionHelpFormatter)
@@ -437,6 +566,27 @@ def main(argv: list[str] | None = None) -> int:
     pr.add_argument("--no-approve", action="store_true", help="leave sensitive operations waiting for approval")
     pr.add_argument("--json", action="store_true", help="print one JSON object")
     pr.set_defaults(func=cmd_plugin_run)
+
+    po = sub.add_parser("policy", help="test the permission policy (docs/DEPLOYMENT.md#testing-a-policy-change)")
+    posub = po.add_subparsers(dest="policy_command", required=True)
+    ps = posub.add_parser("simulate", help="re-check recent requests under a proposed policy file")
+    ps.add_argument("proposed", help="the proposed policy file (same format as ORCH_POLICY_PATH)")
+    ps.add_argument("--policy", help="the current policy (default: ORCH_POLICY_PATH)")
+    ps.add_argument("--principals", help="users and roles (default: ORCH_PRINCIPALS_PATH)")
+    ps.add_argument("--state", help="the state file with past requests (default: ORCH_STATE_PATH)")
+    ps.add_argument("--limit", type=int, default=500, help="how many recent requests (default 500)")
+    ps.add_argument("--include-unchanged", action="store_true", help="also list requests the change does not affect")
+    ps.add_argument("--json", action="store_true", help="print the full report as JSON")
+    ps.set_defaults(func=cmd_policy_simulate)
+    pe = posub.add_parser("explain", help="why a user may or may not use a tool operation")
+    pe.add_argument("user")
+    pe.add_argument("tool")
+    pe.add_argument("operation")
+    pe.add_argument("--resource", help="the resource string, e.g. file:shared/q1.csv")
+    pe.add_argument("--input", default="{}", help="the call's inputs as JSON; the tool derives the resource from them")
+    pe.add_argument("--policy", help="the policy to check (default: ORCH_POLICY_PATH)")
+    pe.add_argument("--principals", help="users and roles (default: ORCH_PRINCIPALS_PATH)")
+    pe.set_defaults(func=cmd_policy_explain)
 
     args = parser.parse_args(argv)
     return args.func(args)
