@@ -67,7 +67,7 @@ const PLAIN_ERRORS: Record<string, string> = {
   plan_error: "The planner couldn't produce a usable plan. Try rephrasing the request.",
   planner_unavailable: "The planning service is unavailable right now. Try again in a minute.",
   configuration_error: "The server isn't set up for this yet. Ask your administrator.",
-  request_not_found: "An earlier message this builds on is no longer available.",
+  request_not_found: "The requested run is no longer available.",
 };
 
 export function plainError(error: ErrorInfo | null | undefined): string {

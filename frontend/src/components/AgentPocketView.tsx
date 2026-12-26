@@ -81,28 +81,32 @@ export function AgentPocketView({
                     <span className="agent-code">{agent.code}</span>
                     <span className="agent-cat">{agent.category}</span>
                   </div>
-                  <h3>{agent.name}</h3>
-                  <p className="agent-role">{agent.role}</p>
-                  <ul className="agent-features">
-                    {agent.features.map((f) => (
-                      <li key={f}>{f}</li>
-                    ))}
-                  </ul>
-                  <div className="agent-caps">
-                    {agent.capabilities.map((cap) => (
-                      <span key={cap} className="cap-tag">
-                        {cap}
-                      </span>
-                    ))}
+                  <div className="agent-card-body">
+                    <h3>{agent.name}</h3>
+                    <p className="agent-role">{agent.role}</p>
+                    <ul className="agent-features">
+                      {agent.features.map((f) => (
+                        <li key={f}>{f}</li>
+                      ))}
+                    </ul>
+                    <div className="agent-caps">
+                      {agent.capabilities.map((cap) => (
+                        <span key={cap} className="cap-tag">
+                          {cap}
+                        </span>
+                      ))}
+                    </div>
                   </div>
-                  <button
-                    type="button"
-                    className="btn small"
-                    aria-pressed={added}
-                    onClick={() => onToggle(agent.id)}
-                  >
-                    {added ? "✓ In pocket (remove)" : "+ Add to pocket"}
-                  </button>
+                  <div className="agent-card-foot">
+                    <button
+                      type="button"
+                      className="btn small"
+                      aria-pressed={added}
+                      onClick={() => onToggle(agent.id)}
+                    >
+                      {added ? "In pocket (remove)" : "Add to pocket"}
+                    </button>
+                  </div>
                 </article>
               );
             })}

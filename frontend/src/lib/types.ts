@@ -203,7 +203,6 @@ export interface RequestRecord {
   receipt?: ReceiptData | null;
   preview?: PreviewData | null;
   workflow?: WorkflowRef | null;
-  context?: string[];
   unsupported?: string[];
   pending_approvals?: Record<string, string>;
 }

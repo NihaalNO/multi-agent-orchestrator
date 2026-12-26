@@ -400,6 +400,8 @@ Delete a file you may delete. `404` if it does not exist. Deletions are audited 
 |---|---|
 | `GET /health` | `{"status": "ok", "version": "…"}` — public, for load balancers and container health checks |
 | `GET /ui`, `GET /ui/{name}` | the browser chat page (serves the Next.js static export from `frontend/out` when built, falling back to `chat.html` / `chat.css` / `chat.js`) — public static files with a strict CSP; `GET /` redirects here |
+| `GET /pockets` | the Agent Pocket catalogue page (`frontend/out/pockets.html`) — public static HTML with a strict CSP |
+| `GET /workflows` | the Workflows page with pre-defined orchestrator workflows and the whiteboard builder (`frontend/out/workflows.html`) — public static HTML with a strict CSP |
 | `GET /_next/{asset_path:path}` | static JS/CSS chunks for the built Next.js frontend (`frontend/out/_next/`), public, path-checked |
 | `GET /fonts/{name}` | self-hosted fonts for the Next.js frontend (`frontend/out/fonts/`), public, cached for a year |
 | `GET /ui/fonts/{name}` | the legacy chat's self-hosted fonts (Public Sans, Barlow Condensed; SIL OFL, licenses beside them in `static/fonts/`), public, cached for a year |

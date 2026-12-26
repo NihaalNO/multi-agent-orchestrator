@@ -349,7 +349,6 @@ export function TracePanel({
     record.report?.status === "succeeded" &&
     Boolean(record.plan) &&
     !record.workflow &&
-    !(record.context ?? []).length &&
     record.user_id === me.user_id;
 
   return (

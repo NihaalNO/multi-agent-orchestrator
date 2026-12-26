@@ -23,8 +23,8 @@ export function EmptyState({ userId, can, onPickPrompt }: EmptyStateProps) {
     },
     {
       k: "3",
-      label: "Then a follow-up that builds on the last answer: “Now double it using Python”",
-      prompt: "Now double it using Python.",
+      label: "Run a standalone Python calculation on a sample list of numbers",
+      prompt: "Calculate the mean and median of [12, 18, 24, 30, 42] using Python.",
     },
     {
       k: "4",

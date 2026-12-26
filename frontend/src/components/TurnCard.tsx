@@ -148,10 +148,7 @@ export function TurnCard({
     );
   } else {
     const [tone, label, sub] = outcomeOf(record);
-    const used = (record.context ?? []).length;
-    const bits = [sub, used ? `builds on ${plural(used, "earlier message")}` : ""]
-      .filter(Boolean)
-      .join(" · ");
+    const bits = sub;
     const caveats = [
       ...(record.report?.uncertainty ?? []),
       ...(record.unsupported ?? []).map((u) => `Not supported by any available tool: ${u}`),

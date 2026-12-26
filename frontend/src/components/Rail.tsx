@@ -24,7 +24,7 @@ interface RailProps {
   me: Principal;
   turns: ConversationTurn[];
   workflows: WorkflowRecord[];
-  onNewConversation: () => void;
+  onClearRuns: () => void;
   onJumpToTurn: (id: string) => void;
   onRunWorkflow: (wf: WorkflowRecord, values: Record<string, string | number | boolean>) => void;
   onRefreshWorkflows: () => void;
@@ -173,26 +173,26 @@ export function Rail({
   me,
   turns,
   workflows,
-  onNewConversation,
+  onClearRuns,
   onJumpToTurn,
   onRunWorkflow,
   onRefreshWorkflows,
   onUnauthorized,
 }: RailProps) {
   return (
-    <nav className="rail" aria-label="This conversation">
+    <nav className="rail" aria-label="Workspace navigation">
       <button
         type="button"
         className="btn"
-        title="Forget earlier messages; follow-ups start fresh"
-        onClick={onNewConversation}
+        title="Clear the current run list"
+        onClick={onClearRuns}
       >
-        New conversation
+        Clear runs
       </button>
 
-      <h2>Questions</h2>
+      <h2>Runs</h2>
       {turns.length === 0 ? (
-        <p className="rail-empty">Your questions appear here.</p>
+        <p className="rail-empty">Your runs appear here.</p>
       ) : (
         <ol className="turns">
           {turns.map((turn) => {

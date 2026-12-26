@@ -36,9 +36,8 @@ import { Composer } from "./Composer";
 import { EmptyState } from "./EmptyState";
 import { Rail } from "./Rail";
 import { SignInView } from "./SignInView";
+import { TopBar } from "./TopBar";
 import { TurnCard } from "./TurnCard";
-
-const MAX_CONTEXT = 5;
 
 interface AttachedFile {
   path: string;
@@ -60,7 +59,6 @@ export function OrchestratorApp() {
   const [pocketNotice, setPocketNotice] = useState<string | null>(null);
 
   const [turns, setTurns] = useState<ConversationTurn[]>([]);
-  const [history, setHistory] = useState<string[]>([]);
   const turnCounter = useRef(0);
 
   const [text, setText] = useState("");
@@ -76,7 +74,6 @@ export function OrchestratorApp() {
     setMe(null);
     setSignInError(message ?? null);
     setTurns([]);
-    setHistory([]);
     setFiles([]);
     setText("");
     setWorkflows([]);
@@ -177,9 +174,8 @@ export function OrchestratorApp() {
     setPocketOpen(true);
   }
 
-  function newConversation() {
+  function clearRuns() {
     setTurns([]);
-    setHistory([]);
     setFiles([]);
     setText("");
     turnCounter.current = 0;
@@ -373,9 +369,6 @@ export function OrchestratorApp() {
               : t
           )
         );
-        if (rec.state === "completed" && rec.request_id) {
-          setHistory((prev) => [...prev, rec.request_id]);
-        }
       } else {
         setTurns((prev) =>
           prev.map((t) =>
@@ -451,7 +444,6 @@ export function OrchestratorApp() {
       text: trimmed,
       files: readyFiles,
       allow_partial: partial,
-      context: history.slice(-MAX_CONTEXT),
       mode,
       preview,
     });
@@ -549,42 +541,24 @@ export function OrchestratorApp() {
 
   return (
     <>
-      <header className="bar">
-        <span className="brand">
-          <span className="brand-mark" aria-hidden="true" />
-          Orchestrator
-        </span>
-        {me ? (
-          <>
-            <button
-              id="pocket-toggle"
-              className="btn small pocket-toggle"
-              type="button"
-              aria-expanded={pocketOpen}
-              aria-controls="pocket-view"
-              onClick={() => (pocketOpen ? setPocketOpen(false) : openPocket())}
-            >
-              <span>Agent Pocket</span>
-              <span className="pocket-count">{pocket.length}</span>
-            </button>
+      <TopBar
+        active="workspace"
+        pocketCount={pocket.length}
+        me={me}
+        onSignOut={() => signOut()}
+        extra={
+          me ? (
             <button
               id="new-conversation-top"
               className="btn quiet small only-narrow"
               type="button"
-              onClick={newConversation}
+              onClick={clearRuns}
             >
-              New<span className="long">&nbsp;conversation</span>
+              Clear<span className="long">&nbsp;runs</span>
             </button>
-            <span className="who">
-              <strong>{me.user_id}</strong>
-              {me.roles.map(humanize).join(" · ") || "No roles"}
-            </span>
-            <button className="btn small" type="button" onClick={() => signOut()}>
-              Sign out
-            </button>
-          </>
-        ) : null}
-      </header>
+          ) : null
+        }
+      />
 
       {booting ? (
         <main className="boot">Loading Orchestrator…</main>
@@ -597,7 +571,7 @@ export function OrchestratorApp() {
             me={me}
             turns={turns}
             workflows={workflows}
-            onNewConversation={newConversation}
+            onClearRuns={clearRuns}
             onJumpToTurn={(id) =>
               document.getElementById(id)?.scrollIntoView({ behavior: "smooth", block: "start" })
             }

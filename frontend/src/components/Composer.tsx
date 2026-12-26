@@ -237,7 +237,6 @@ export function Composer({
             />
             Show partial results if some steps fail
           </label>
-          <span className="hint">Follow-ups can use earlier results in this conversation.</span>
         </div>
       </div>
     </form>

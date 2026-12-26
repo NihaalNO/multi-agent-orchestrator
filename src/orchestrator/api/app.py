@@ -204,9 +204,6 @@ class SubmitBody(BaseModel):
     text: str = Field(min_length=1, max_length=20_000)
     files: list[str] = Field(default_factory=list, max_length=50)
     allow_partial: bool = False
-    # Earlier requests of this conversation (your own, completed), oldest first: follow-ups can use
-    # their results ("now double it"). See Orchestrator.submit.
-    context: list[str] = Field(default_factory=list, max_length=5)
     # "auto": code answers for requests that ask for code; "code": always; "task": never.
     mode: Literal["auto", "code", "task"] = "auto"
     # Stop before anything runs: the record holds the plan and a preview (POST /requests/{id}/run).
@@ -396,6 +393,16 @@ def create_app(
             return Response(body, media_type="text/html; charset=utf-8", headers=_next_csp_headers(body))
         return _ui_file("chat.html")
 
+    @app.get("/pockets", include_in_schema=False)
+    async def pockets_page() -> Response:
+        target = _NEXT_OUT / "pockets.html"
+        if not target.is_file():
+            target = _NEXT_OUT / "pockets" / "index.html"
+        if not target.is_file():
+            raise HTTPException(404, "not found")
+        body = target.read_bytes()
+        return Response(body, media_type="text/html; charset=utf-8", headers=_next_csp_headers(body))
+
     @app.get("/_next/{asset_path:path}", include_in_schema=False)
     async def next_asset(asset_path: str) -> Response:
         return _safe_next_file(f"_next/{asset_path}")
@@ -457,7 +464,7 @@ def create_app(
     ) -> JSONResponse:
         record = await orchestrator.submit(
             body.text, principal, files=tuple(body.files),
-            idempotency_key=idempotency_key, allow_partial=body.allow_partial, context=tuple(body.context),
+            idempotency_key=idempotency_key, allow_partial=body.allow_partial,
             mode=body.mode, preview=body.preview,
         )
         return _record_response(record)
@@ -515,7 +522,7 @@ def create_app(
         request_id = uuid.uuid4().hex
         return stream(request_id, orchestrator.submit(
             body.text, principal, files=tuple(body.files), idempotency_key=idempotency_key,
-            allow_partial=body.allow_partial, request_id=request_id, context=tuple(body.context),
+            allow_partial=body.allow_partial, request_id=request_id,
             mode=body.mode, preview=body.preview,
         ))
 
@@ -584,10 +591,23 @@ def create_app(
     # ------------------------------------------------------------------ saved workflows
 
     @app.get("/workflows")
-    async def list_workflows(principal: PrincipalDep, include_retired: bool = False) -> dict[str, Any]:
-        """Approved workflows, plus your own and (for admins) every one awaiting review."""
+    async def list_workflows(
+        request: Request,
+        authorization: Annotated[str | None, Header()] = None,
+        include_retired: bool = False,
+    ) -> Response:
+        """Serve the Next.js Workflows page for browser navigation, or JSON for API clients."""
+        accept = request.headers.get("accept", "")
+        if not authorization and "text/html" in accept:
+            target = _NEXT_OUT / "workflows.html"
+            if not target.is_file():
+                target = _NEXT_OUT / "workflows" / "index.html"
+            if target.is_file():
+                body = target.read_bytes()
+                return Response(body, media_type="text/html; charset=utf-8", headers=_next_csp_headers(body))
+        principal = current_principal(authorization)
         items = orchestrator.list_workflows(principal, include_retired=include_retired)
-        return {"workflows": [w.public() for w in items]}
+        return JSONResponse({"workflows": [w.public() for w in items]})
 
     @app.post("/workflows", status_code=201)
     async def save_workflow(body: WorkflowBody, principal: PrincipalDep) -> dict[str, Any]:
