@@ -175,14 +175,14 @@ def test_newer_schema_is_refused(db_path):
     conn.close()
     with pytest.raises(ConfigurationError, match="newer orchestrator"):
         StateDB(db_path)
-    errs, _ = check_config(Settings(llm_provider="rule_based", state_path=db_path), environ={})
+    errs, _ = check_config(Settings(llm_provider="none", state_path=db_path), environ={})
     assert any("newer orchestrator" in e for e in errs)
 
 
 def test_check_config_state_path(tmp_path):
-    _, warns = check_config(Settings(llm_provider="rule_based"), environ={})
+    _, warns = check_config(Settings(llm_provider="none"), environ={})
     assert any("ORCH_STATE_PATH is not set" in w for w in warns)
-    errs, _ = check_config(Settings(llm_provider="rule_based", state_path=tmp_path), environ={})
+    errs, _ = check_config(Settings(llm_provider="none", state_path=tmp_path), environ={})
     assert any("is a directory" in e for e in errs)
 
 
@@ -216,7 +216,7 @@ def _orchestrator(state):
                                           allow_sensitive=True)])
     approvals = ApprovalManager(store=state.approvals)
     orch = Orchestrator(registry, Plan(), PermissionManager(policy, registry), approvals,
-                        settings=Settings(llm_provider="rule_based"), store=state.requests,
+                        settings=Settings(llm_provider="none"), store=state.requests,
                         idempotency_backend=state.idempotency)
     return orch, registry, records, approvals
 
@@ -249,7 +249,7 @@ def test_api_requests_survive_app_restart(tmp_path):
     db = tmp_path / "state.db"
     authn = ApiKeyAuthenticator([PrincipalRecord(user_id="alice", roles=["analyst"],
                                                  api_key_sha256=hash_api_key("k"))])
-    settings = Settings(llm_provider="rule_based", state_path=db, file_tool_root=tmp_path / "uploads")
+    settings = Settings(llm_provider="none", state_path=db, file_tool_root=tmp_path / "uploads")
     h = {"Authorization": "Bearer k", "Idempotency-Key": "first"}
     with TestClient(create_app(settings=settings, authenticator=authn)) as c:
         r = c.post("/requests", json={"text": "book me a flight"}, headers=h)

@@ -9,7 +9,7 @@ from orchestrator.config import Settings
 from orchestrator.errors import InvalidRequestStateError, RequestNotFoundError
 from orchestrator.permissions import GrantPolicy
 from orchestrator.receipts import ReceiptIssuer
-from orchestrator.routing import RuleBasedPlanner
+from fake_planner import RuleBasedPlanner
 
 from test_orchestrator import (  # noqa: F401  (world is a fixture)
     ALICE, BOSS, DELETE_FLOW, EVE, FULL_GRANTS, MVP, ROOT, ScriptedPlanner, client_for, h, world,
@@ -19,7 +19,7 @@ from test_orchestrator import (  # noqa: F401  (world is a fixture)
 def orch(world, planner=None, receipts=False):
     issuer = ReceiptIssuer(policy_grants=lambda: world.permissions.policy.grants) if receipts else None
     return Orchestrator(world.registry, planner or RuleBasedPlanner(), world.permissions, world.approvals,
-                        world.audit, settings=Settings(llm_provider="rule_based"), receipts=issuer)
+                        world.audit, settings=Settings(llm_provider="none"), receipts=issuer)
 
 
 async def test_unchanged_data_replays_identically(world):

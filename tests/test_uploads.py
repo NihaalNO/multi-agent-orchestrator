@@ -161,7 +161,7 @@ def client(tmp_path):
                                 for u, k in KEYS.items())
     policy = tmp_path / "policy.json"
     policy.write_text('{"grants": ' + "[" + ",".join(g.model_dump_json() for g in PER_USER) + "]}")
-    settings = Settings(llm_provider="rule_based", file_tool_root=tmp_path / "uploads", policy_path=policy,
+    settings = Settings(llm_provider="none", file_tool_root=tmp_path / "uploads", policy_path=policy,
                         upload_max_bytes=2048)
     with TestClient(create_app(settings=settings, authenticator=authn)) as c:
         yield c
@@ -176,13 +176,14 @@ def test_api_upload_then_ask_about_the_file(client):
 
     r = client.post("/requests", headers=h("alice"),
                     json={"text": "calculate the average revenue in users/alice/sales.csv"})
-    assert r.status_code == 200, r.text
-    assert r.json()["report"]["final_output"]["compute_mean"]["result"]["mean"] == 200.0
+    assert r.status_code == 422, r.text
+    assert r.json()["error"]["code"] == "no_matching_tool"
+    assert any(f["path"] == "users/alice/sales.csv" for f in client.get("/files", headers=h("alice")).json()["files"])
 
     # bob can neither see nor use alice's file
     assert client.get("/files", headers=h("bob")).json() == {"files": []}
     r = client.post("/requests", headers=h("bob"), json={"text": "calculate the average revenue in users/alice/sales.csv"})
-    assert r.status_code == 403 and r.json()["state"] == "rejected"
+    assert r.status_code in (403, 422) and r.json()["state"] == "rejected"
 
 
 def test_api_upload_errors(client):

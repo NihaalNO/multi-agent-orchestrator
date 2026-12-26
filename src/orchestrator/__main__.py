@@ -342,19 +342,16 @@ def cmd_plugin_run(args: argparse.Namespace) -> int:
 
 
 def _policy_registry(settings: Settings):
-    """The tools the server would register, without contacting any provider: search is
-    registered with an offline stand-in (same spec), plugins from ORCH_PLUGIN_DIR."""
+    """The tools the server would register, plus plugins from ORCH_PLUGIN_DIR."""
     import asyncio
 
     from orchestrator.core import register_default_tools
     from orchestrator.plugins import PluginLoader
     from orchestrator.registry import ToolRegistry
-    from orchestrator.tools import StaticSearchBackend
 
     async def build() -> ToolRegistry:
         registry = ToolRegistry()
-        stand_in = StaticSearchBackend([]) if settings.search_backend != "none" else None
-        await register_default_tools(registry, settings, search_backend=stand_in)
+        await register_default_tools(registry, settings)
         if settings.plugin_dir is not None:
             await PluginLoader(settings).load_all(registry)
         return registry

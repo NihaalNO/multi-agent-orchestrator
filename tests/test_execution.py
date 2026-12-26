@@ -29,14 +29,10 @@ from orchestrator.execution import (
 from orchestrator.observability import AuditLog, InMemoryAuditSink
 from orchestrator.permissions import ApprovalManager, GrantPolicy, PermissionManager
 from orchestrator.registry import ToolRegistry
-from orchestrator.routing import RoutingService, RuleBasedPlanner
-from orchestrator.tools import (
-    FileProcessingTool,
-    PythonExecTool,
-    SearchResult,
-    StaticSearchBackend,
-    WebSearchTool,
-)
+from orchestrator.routing import RoutingService
+from fake_planner import RuleBasedPlanner
+from orchestrator.tools import FileProcessingTool, PythonExecTool
+from fake_web_search import SearchResult, StaticSearchBackend, WebSearchTool
 
 from fakes import TESTER, WorkerTool, permissive, worker_spec
 

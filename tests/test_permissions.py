@@ -8,8 +8,9 @@ from orchestrator.observability import AuditLog, InMemoryAuditSink
 from orchestrator.permissions import GrantPolicy, PermissionManager, load_grants, load_principals
 from orchestrator.registry import ToolRegistry
 from orchestrator.routing import RoutingService, build_proposal
-from orchestrator.routing.planner import RuleBasedPlanner
-from orchestrator.tools import FileProcessingTool, PythonExecTool, StaticSearchBackend, WebSearchTool
+from fake_planner import RuleBasedPlanner
+from orchestrator.tools import FileProcessingTool, PythonExecTool
+from fake_web_search import StaticSearchBackend, WebSearchTool
 from orchestrator.tools.base import RESOURCE_PENDING
 
 from fakes import RECORDS_SPEC, RecordsTool, make_spec

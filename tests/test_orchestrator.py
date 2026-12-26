@@ -17,8 +17,10 @@ from orchestrator.errors import (
 from orchestrator.observability import AuditLog, InMemoryAuditSink, MetricsSink
 from orchestrator.permissions import ApprovalManager, GrantPolicy, PermissionManager, PrincipalRecord
 from orchestrator.registry import ToolRegistry
-from orchestrator.routing import RuleBasedPlanner, build_proposal
-from orchestrator.tools import FileProcessingTool, PythonExecTool, SearchResult, StaticSearchBackend, WebSearchTool
+from orchestrator.routing import build_proposal
+from fake_planner import RuleBasedPlanner
+from orchestrator.tools import FileProcessingTool, PythonExecTool
+from fake_web_search import SearchResult, StaticSearchBackend, WebSearchTool
 
 from fakes import RecordsTool
 
@@ -85,7 +87,7 @@ class World:
 
     def orchestrator(self, planner=None):
         return Orchestrator(self.registry, planner or RuleBasedPlanner(), self.permissions, self.approvals,
-                            self.audit, settings=Settings(llm_provider="rule_based"))
+                            self.audit, settings=Settings(llm_provider="none"))
 
 
 @pytest.fixture
@@ -245,7 +247,7 @@ def client_for(world, planner=None, **settings):
         PrincipalRecord(user_id=u, roles=ROLES[u], api_key_sha256=hash_api_key(k)) for u, k in KEYS.items()
     )
     app = create_app(
-        settings=Settings(llm_provider="rule_based", **settings), registry=world.registry, audit=world.audit,
+        settings=Settings(llm_provider="none", **settings), registry=world.registry, audit=world.audit,
         authenticator=authn, permissions=world.permissions, approvals=world.approvals,
         orchestrator=world.orchestrator(planner),
     )
@@ -300,7 +302,7 @@ async def test_api_approval_round_trip(world):
 def test_default_tools_are_registered_on_startup(tmp_path):
     uploads = tmp_path / "uploads"
     authn = ApiKeyAuthenticator([PrincipalRecord(user_id="root", roles=["admin"], api_key_sha256=hash_api_key("k-root"))])
-    app = create_app(settings=Settings(llm_provider="rule_based", file_tool_root=uploads), authenticator=authn)
+    app = create_app(settings=Settings(llm_provider="none", file_tool_root=uploads), authenticator=authn)
     with TestClient(app) as c:
         tools = {t["spec"]["tool_id"] for t in c.get("/tools", headers=h("root")).json()["tools"]}
     assert tools == {"file_processing", "python_exec"}  # no web search without a real backend

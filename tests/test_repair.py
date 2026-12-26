@@ -23,7 +23,8 @@ from orchestrator.observability import AuditLog, InMemoryAuditSink
 from orchestrator.permissions import ApprovalManager, GrantPolicy, PermissionManager
 from orchestrator.registry import ToolRegistry
 from orchestrator.repair import build_feedback, repairable_failures, reusable_results, shape
-from orchestrator.routing import RuleBasedPlanner, build_proposal
+from orchestrator.routing import build_proposal
+from fake_planner import RuleBasedPlanner
 from orchestrator.tools import FileProcessingTool, PythonExecTool
 
 from fakes import RecordsTool
@@ -73,7 +74,7 @@ async def world(tmp_path):
     audit = AuditLog(sink)
 
     def orch(planner, **settings):
-        settings.setdefault("llm_provider", "rule_based")
+        settings.setdefault("llm_provider", "none")
         return Orchestrator(reg, planner, PermissionManager(GrantPolicy(GRANTS), reg, audit),
                             ApprovalManager(audit), audit, settings=Settings(**settings))
 
@@ -86,7 +87,7 @@ async def world(tmp_path):
 async def test_failed_plan_is_repaired_using_feedback(world):
     reg, sink, orch = world
     planner = ScriptedLLMPlanner([LOAD, mean_task("revenue")], [LOAD, mean_task("Revenue")])
-    record = await orch(planner).submit("average revenue in sales.csv", ALICE)
+    record = await orch(planner, max_replans=1).submit("average revenue in sales.csv", ALICE)
 
     assert record.state == RequestState.COMPLETED and record.report.status == ExecutionStatus.SUCCEEDED
     assert record.report.final_output["avg"]["result"] == 200.0
@@ -129,7 +130,7 @@ async def test_planners_without_feedback_support_are_not_replanned(world, tmp_pa
 async def test_replan_failure_is_reported_not_fatal(world):
     _, sink, orch = world
     planner = ScriptedLLMPlanner([LOAD, mean_task("wrong")], error_on_replan=PlannerUnavailableError("down"))
-    record = await orch(planner).submit("x", ALICE)
+    record = await orch(planner, max_replans=1).submit("x", ALICE)
     assert record.state == RequestState.COMPLETED and record.report.status == ExecutionStatus.PARTIAL
     assert any("did not succeed (planner_unavailable" in n for n in record.report.uncertainty)
     assert sink.events("request.replan_failed")
@@ -141,7 +142,7 @@ async def test_failed_writes_are_never_replanned(world):
     bad_write = [LOAD, {"task_id": "w", "capability": "db.write", "tool_id": "records", "operation": "update",
                         "inputs": {"id": {"$ref": "load.missing_field"}}, "depends_on": ["load"]}]
     planner = ScriptedLLMPlanner(bad_write)
-    record = await orch(planner).submit("x", ALICE)
+    record = await orch(planner, max_replans=1).submit("x", ALICE)
     w = next(r for r in record.report.task_results if r.task_id == "w")
     assert w.status == TaskStatus.FAILED and w.error.code == "input_resolution_error"
     assert planner.feedback == [None] and record.replans == ()

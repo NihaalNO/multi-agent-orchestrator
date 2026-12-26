@@ -113,7 +113,7 @@ async def test_plugin_scope_denials_are_explained_without_a_grant(tmp_path):
 
     body = "\n    async def op_go(self, args, ctx):\n        return {}\n    def resource_for(self, op, args):\n        return args['t']\n"
     tool = load_plugin(make_plugin(tmp_path, "scoped", body=body, manifest={"permissions": {"resources": ["ok:*"]}}),
-                       Settings(llm_provider="rule_based"))
+                       Settings(llm_provider="none"))
     reg = await registry_with(tool)
     d = check(reg, [grant(tool_id="scoped")], ANN, "scoped", "go", {"t": "secret:1"})
     assert d.explanation.kind == "tool_scope" and d.explanation.suggested_grant is None
@@ -122,7 +122,7 @@ async def test_plugin_scope_denials_are_explained_without_a_grant(tmp_path):
 async def orchestrator(registry, grants, tasks, audit=None):
     perms = PermissionManager(GrantPolicy(grants), registry, audit)
     planner = FixedPlanner(tasks)
-    orch = Orchestrator.build(Settings(llm_provider="rule_based"), registry, perms, ApprovalManager(audit), audit,
+    orch = Orchestrator.build(Settings(llm_provider="none"), registry, perms, ApprovalManager(audit), audit,
                               planner=planner)
     return orch, planner
 
@@ -298,7 +298,7 @@ def test_admin_policy_endpoints():
         PrincipalRecord(user_id="bob", roles=["intern"], api_key_sha256=hash_api_key("bob-key")),
         PrincipalRecord(user_id="root", roles=["admin"], api_key_sha256=hash_api_key("root-key")),
     ])
-    app = create_app(settings=Settings(llm_provider="rule_based"), registry=reg, authenticator=authn,
+    app = create_app(settings=Settings(llm_provider="none"), registry=reg, authenticator=authn,
                      permissions=orch.permissions, orchestrator=orch)
     root, ann = {"Authorization": "Bearer root-key"}, {"Authorization": "Bearer ann-key"}
     with TestClient(app) as client:
@@ -346,7 +346,7 @@ def test_cli_policy_simulate_and_explain(tmp_path, capsys, monkeypatch):
     async def make_history():
         state = open_state(tmp_path / "state.db")
         reg = ToolRegistry()
-        settings = Settings(llm_provider="rule_based", file_tool_root=tmp_path / "files")
+        settings = Settings(llm_provider="none", file_tool_root=tmp_path / "files")
         await register_default_tools(reg, settings)
         perms = PermissionManager(GrantPolicy(current), reg)
         orch = Orchestrator.build(settings, reg, perms, ApprovalManager(), planner=FixedPlanner(

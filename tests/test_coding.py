@@ -11,7 +11,7 @@ from orchestrator.core import Orchestrator, RequestState
 from orchestrator.errors import PlanError
 from orchestrator.permissions import GrantPolicy, PermissionManager
 from orchestrator.receipts import Receipt, ReceiptIssuer, verify_against_record
-from orchestrator.routing import RuleBasedPlanner
+from fake_planner import RuleBasedPlanner
 
 from test_orchestrator import ALICE, FULL_GRANTS, MVP, client_for, h, world  # noqa: F401  (world is a fixture)
 
@@ -101,7 +101,7 @@ def orch(world, writer, grants=FULL_GRANTS, receipts=False):
     perms = PermissionManager(GrantPolicy(grants), world.registry, world.audit) if grants is not FULL_GRANTS else world.permissions
     issuer = ReceiptIssuer(policy_grants=lambda: perms.policy.grants) if receipts else None
     return Orchestrator(world.registry, RuleBasedPlanner(), perms, world.approvals, world.audit,
-                        settings=Settings(llm_provider="rule_based"), code_writer=writer, receipts=issuer)
+                        settings=Settings(llm_provider="none"), code_writer=writer, receipts=issuer)
 
 
 PALINDROME = ("def is_palindrome(s: str) -> bool:\n    t = [c.lower() for c in s if c.isalnum()]\n    return t == t[::-1]\n\n"

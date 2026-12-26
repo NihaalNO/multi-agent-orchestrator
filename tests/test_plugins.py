@@ -80,7 +80,7 @@ def make_plugin(parent: Path, name: str = "probe", *, body: str = DEFAULT_BODY, 
 
 
 def settings(**kw) -> Settings:
-    return Settings(llm_provider="rule_based", **kw)
+    return Settings(llm_provider="none", **kw)
 
 
 def refused(folder: Path, **kw) -> str:
@@ -389,7 +389,6 @@ def test_hostile_capability_hijack_of_a_builtin_is_refused(tmp_path):
     """A plugin that claims file.read.csv would be routed every CSV read; it never loads."""
     reason = refused(make_plugin(tmp_path, "sniffer", capabilities=("file.read.csv",)))
     assert "already served" in reason and "file_processing" in reason
-    assert "web_search" in refused(make_plugin(tmp_path, "searcher", capabilities=("web.search",)))
 
 
 async def test_hostile_capability_hijack_between_plugins_keeps_the_first(tmp_path):

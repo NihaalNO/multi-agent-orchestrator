@@ -50,14 +50,14 @@ jobs:
         run: |
           # The image expects /config to be mounted; without it the server must exit with a
           # readable error rather than run with no users or grants.
-          if docker run --rm -e ORCH_LLM_PROVIDER=rule_based multi-tool-orchestrator:ci > out.txt 2>&1; then
+          if docker run --rm -e ORCH_LLM_PROVIDER=none multi-tool-orchestrator:ci > out.txt 2>&1; then
             echo "expected a non-zero exit"; cat out.txt; exit 1
           fi
           cat out.txt
           grep -q "not starting" out.txt
       - name: Smoke test
         run: |
-          docker run -d --name orch -p 8000:8000 -e ORCH_LLM_PROVIDER=rule_based             -v "$PWD/config/policy.example.json:/config/policy.json:ro"             -v "$PWD/config/principals.example.json:/config/principals.json:ro"             multi-tool-orchestrator:ci
+          docker run -d --name orch -p 8000:8000 -e ORCH_LLM_PROVIDER=none             -v "$PWD/config/policy.example.json:/config/policy.json:ro"             -v "$PWD/config/principals.example.json:/config/principals.json:ro"             multi-tool-orchestrator:ci
           for i in $(seq 1 30); do curl -fs http://127.0.0.1:8000/health && break; sleep 1; done
           curl -fs http://127.0.0.1:8000/health
           test "$(curl -s -o /dev/null -w '%{http_code}' http://127.0.0.1:8000/tools)" = "401"

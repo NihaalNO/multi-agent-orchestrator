@@ -6,13 +6,8 @@ import pytest
 from orchestrator.contracts import ExecutionContext, Principal
 from orchestrator.errors import PermissionDeniedError, ToolExecutionError
 from orchestrator.registry import ToolRegistry
-from orchestrator.tools import (
-    FileProcessingTool,
-    PythonExecTool,
-    SearchResult,
-    StaticSearchBackend,
-    WebSearchTool,
-)
+from orchestrator.tools import FileProcessingTool, PythonExecTool
+from fake_web_search import SearchResult, StaticSearchBackend, WebSearchTool
 
 CTX = ExecutionContext(request_id="r", execution_id="e", task_id="t", principal=Principal(user_id="u"))
 

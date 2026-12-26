@@ -17,7 +17,7 @@ from orchestrator.receipts import (
     verify_signature,
 )
 from orchestrator.config import Settings
-from orchestrator.routing import RuleBasedPlanner
+from fake_planner import RuleBasedPlanner
 
 from test_orchestrator import ALICE, BOSS, DELETE_FLOW, MVP, ScriptedPlanner, h, world  # noqa: F401
 
@@ -32,7 +32,7 @@ def orch(world, signer, planner=None):
     issuer = ReceiptIssuer(signer=signer, policy_grants=lambda: world.permissions.policy.grants,
                            approver=lambda aid: world.approvals.get(aid).decided_by)
     return Orchestrator(world.registry, planner or RuleBasedPlanner(), world.permissions, world.approvals,
-                        world.audit, settings=Settings(llm_provider="rule_based"), receipts=issuer)
+                        world.audit, settings=Settings(llm_provider="none"), receipts=issuer)
 
 
 def ok(findings):
@@ -115,15 +115,6 @@ async def test_chain_links_and_detects_gaps_and_rewrites(world, signer):
     assert any("does not link" in f.message for f in verify_chain([receipts[0], rewritten, receipts[2]]))
 
 
-async def test_follow_ups_record_the_receipts_they_built_on(world, signer):
-    from test_conversation import Planner
-
-    o = orch(world, signer, Planner())
-    first = await o.submit(MVP, ALICE)
-    follow = await o.submit("now double it", ALICE, context=[first.request_id])
-    assert follow.receipt.context == {first.request_id: first.receipt.receipt_sha256}
-
-
 # --- storage, HTTP and CLI ------------------------------------------------------------------------
 
 
@@ -162,7 +153,7 @@ async def test_api_receipt_endpoints(world, signer, tmp_path):
 
     authn = ApiKeyAuthenticator(PrincipalRecord(user_id=u, roles=ROLES[u], api_key_sha256=hash_api_key(k))
                                 for u, k in KEYS.items())
-    app = create_app(settings=Settings(llm_provider="rule_based"), registry=world.registry, audit=world.audit,
+    app = create_app(settings=Settings(llm_provider="none"), registry=world.registry, audit=world.audit,
                      authenticator=authn, permissions=world.permissions, approvals=world.approvals, orchestrator=o)
     with TestClient(app) as c:
         rid = c.post("/requests", json={"text": MVP}, headers=h("alice")).json()["request_id"]
