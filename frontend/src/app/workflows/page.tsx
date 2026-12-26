@@ -2,7 +2,7 @@
 
 import { useCallback, useEffect, useRef, useState, type ChangeEvent } from "react";
 import { AGENT_BY_ID, loadPocketFromSession, savePocketToSession } from "@/lib/agents";
-import { apiFetch, fetchDevSessionKey, storedKeyGet, storedKeySet, verifyKey } from "@/lib/api";
+import { apiFetch, storedKeyGet, storedKeySet, verifyKey } from "@/lib/api";
 import { formatNumber } from "@/lib/format";
 import type { Principal } from "@/lib/types";
 import {
@@ -144,12 +144,10 @@ export default function PrebuiltWorkflowsDashboard() {
         if (active) setBooting(false);
         return;
       }
-      const devKey = await fetchDevSessionKey();
-      if (devKey && (await finishSignIn(devKey))) {
-        if (active) setBooting(false);
-        return;
+      if (active) {
+        storedKeySet(null);
+        window.location.replace("/login?next=/workflows");
       }
-      if (active) setBooting(false);
     })();
     return () => {
       active = false;
@@ -321,6 +319,7 @@ export default function PrebuiltWorkflowsDashboard() {
     setSelectedCsv("");
     savePocketToSession([]);
     storedKeySet(null);
+    window.location.replace("/login");
   }
 
   const metrics =

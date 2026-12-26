@@ -5,7 +5,7 @@ build-backend = "setuptools.build_meta"
 [project]
 name = "multi-tool-orchestrator"
 version = "0.1.0"
-description = "Permission-aware orchestrator that discovers, routes, executes and reconciles tool calls."
+description = "A network-based ecosystem for AI Agents to communicate and work together."
 requires-python = ">=3.11"
 license = { text = "Proprietary" }
 classifiers = ["License :: Other/Proprietary License", "Private :: Do Not Upload"]

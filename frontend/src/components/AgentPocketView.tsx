@@ -3,6 +3,7 @@
 import { useState } from "react";
 import { AGENT_BY_ID, AGENT_CATALOGUE, POCKET_CATEGORIES } from "@/lib/agents";
 import type { AgentDefinition } from "@/lib/types";
+import { AgentIcon } from "./AgentIcon";
 
 interface AgentPocketViewProps {
   pocket: string[];
@@ -42,7 +43,7 @@ export function AgentPocketView({
             </div>
             {pocket.length > 0 ? (
               <button type="button" className="btn small quiet" onClick={onBack}>
-                Back to chat
+                Back to home
               </button>
             ) : null}
           </header>
@@ -82,7 +83,10 @@ export function AgentPocketView({
                     <span className="agent-cat">{agent.category}</span>
                   </div>
                   <div className="agent-card-body">
-                    <h3>{agent.name}</h3>
+                    <div className="agent-title-row">
+                      <AgentIcon agentId={agent.id} />
+                      <h3>{agent.name}</h3>
+                    </div>
                     <p className="agent-role">{agent.role}</p>
                     <ul className="agent-features">
                       {agent.features.map((f) => (

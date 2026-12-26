@@ -400,6 +400,8 @@ Delete a file you may delete. `404` if it does not exist. Deletions are audited 
 |---|---|
 | `GET /health` | `{"status": "ok", "version": "…"}` — public, for load balancers and container health checks |
 | `GET /ui`, `GET /ui/{name}` | the browser chat page (serves the Next.js static export from `frontend/out` when built, falling back to `chat.html` / `chat.css` / `chat.js`) — public static files with a strict CSP; `GET /` redirects here |
+| `GET /home` | the public Hallmark Furrow Home / Welcome page (`frontend/out/home.html`) with survey map and scroll animations |
+| `GET /login` | the public Login / Signup page (`frontend/out/login.html`) for API-key authentication and local dev sign-in |
 | `GET /pockets` | the Agent Pocket catalogue page (`frontend/out/pockets.html`) — public static HTML with a strict CSP |
 | `GET /workflows` | the Pre-built Workflows dashboard (`frontend/out/workflows.html`) for browser requests, or the JSON saved-workflows list for authenticated API clients |
 | `GET /workflows/builder` | the Manual Whiteboard Builder dashboard (`frontend/out/workflows/builder.html`) for configuring task sequences, API/tool bindings, and all 6 LangGraph capabilities |

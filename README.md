@@ -1,9 +1,9 @@
-# Multi-Tool Orchestrator Agent
+# Agent-Network
 
 [![CI](https://github.com/NihaalNO/multi-agent-orchestrator/actions/workflows/ci.yml/badge.svg)](https://github.com/NihaalNO/multi-agent-orchestrator/actions/workflows/ci.yml)
 ![Python](https://img.shields.io/badge/python-3.11%2B-blue)
 
-**Turn a plain-language request into a safe, parallel, audited run across many tools.**
+**A network-based ecosystem for AI Agents to communicate and work together.**
 
 You ask: *"Read sales.csv, calculate the average revenue using Python, and search for the latest
 industry benchmarks."* The orchestrator plans the work with an LLM, picks the right tool for each

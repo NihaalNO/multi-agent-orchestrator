@@ -2,7 +2,7 @@
 
 import { useCallback, useEffect, useState } from "react";
 import { AGENT_BY_ID, loadPocketFromSession, savePocketToSession } from "@/lib/agents";
-import { apiFetch, fetchDevSessionKey, storedKeyGet, storedKeySet, verifyKey } from "@/lib/api";
+import { apiFetch, storedKeyGet, storedKeySet, verifyKey } from "@/lib/api";
 import type { AgentDefinition, Principal } from "@/lib/types";
 import {
   loadWhiteboard,
@@ -129,12 +129,10 @@ export default function WorkflowBuilderDashboard() {
         if (active) setBooting(false);
         return;
       }
-      const devKey = await fetchDevSessionKey();
-      if (devKey && (await finishSignIn(devKey))) {
-        if (active) setBooting(false);
-        return;
+      if (active) {
+        storedKeySet(null);
+        window.location.replace("/login?next=/workflows/builder");
       }
-      if (active) setBooting(false);
     })();
     return () => {
       active = false;
@@ -332,6 +330,7 @@ export default function WorkflowBuilderDashboard() {
     setPocket([]);
     savePocketToSession([]);
     storedKeySet(null);
+    window.location.replace("/login");
   }
 
   const currentBinding =

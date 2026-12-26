@@ -2,7 +2,7 @@
 
 import { useCallback, useEffect, useState } from "react";
 import { AGENT_BY_ID, loadPocketFromSession, savePocketToSession } from "@/lib/agents";
-import { fetchDevSessionKey, storedKeyGet, storedKeySet, verifyKey } from "@/lib/api";
+import { storedKeyGet, storedKeySet, verifyKey } from "@/lib/api";
 import type { Principal } from "@/lib/types";
 import { AgentPocketView } from "@/components/AgentPocketView";
 import { SignInView } from "@/components/SignInView";
@@ -30,12 +30,10 @@ export default function PocketsPage() {
         if (active) setBooting(false);
         return;
       }
-      const devKey = await fetchDevSessionKey();
-      if (devKey && (await finishSignIn(devKey))) {
-        if (active) setBooting(false);
-        return;
+      if (active) {
+        storedKeySet(null);
+        window.location.replace("/login?next=/pockets");
       }
-      if (active) setBooting(false);
     })();
     return () => {
       active = false;
@@ -61,6 +59,7 @@ export default function PocketsPage() {
     setPocket([]);
     savePocketToSession([]);
     storedKeySet(null);
+    window.location.replace("/login");
   }
 
   return (
@@ -81,7 +80,7 @@ export default function PocketsPage() {
               window.location.href = "/workflows?tab=whiteboard";
             }}
             onBack={() => {
-              window.location.href = "/ui";
+              window.location.href = "/home";
             }}
           />
         </main>

@@ -1,5 +1,3 @@
-import { OrchestratorApp } from "@/components/OrchestratorApp";
+import HomePage from "./home/page";
 
-export default function HomePage() {
-  return <OrchestratorApp />;
-}
+export default HomePage;

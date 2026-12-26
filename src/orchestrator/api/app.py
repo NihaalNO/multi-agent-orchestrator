@@ -340,7 +340,7 @@ def create_app(
     orchestrator.audit.add_sink(progress)
     background: set[asyncio.Task] = set()  # requests whose stream closed early keep running
 
-    app = FastAPI(title="Multi-Tool Orchestrator", version=__version__, lifespan=lifespan)
+    app = FastAPI(title="Agent-Network", version=__version__, lifespan=lifespan)
     app.state.progress = progress
     app.state.settings = settings
     app.state.registry = registry
@@ -395,6 +395,26 @@ def create_app(
             body = next_index.read_bytes()
             return Response(body, media_type="text/html; charset=utf-8", headers=_next_csp_headers(body))
         return _ui_file("chat.html")
+
+    @app.get("/home", include_in_schema=False)
+    async def home_page() -> Response:
+        target = _NEXT_OUT / "home.html"
+        if not target.is_file():
+            target = _NEXT_OUT / "home" / "index.html"
+        if not target.is_file():
+            raise HTTPException(404, "not found")
+        body = target.read_bytes()
+        return Response(body, media_type="text/html; charset=utf-8", headers=_next_csp_headers(body))
+
+    @app.get("/login", include_in_schema=False)
+    async def login_page() -> Response:
+        target = _NEXT_OUT / "login.html"
+        if not target.is_file():
+            target = _NEXT_OUT / "login" / "index.html"
+        if not target.is_file():
+            raise HTTPException(404, "not found")
+        body = target.read_bytes()
+        return Response(body, media_type="text/html; charset=utf-8", headers=_next_csp_headers(body))
 
     @app.get("/pockets", include_in_schema=False)
     async def pockets_page() -> Response:

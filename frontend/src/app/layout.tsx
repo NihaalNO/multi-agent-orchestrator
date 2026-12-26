@@ -23,9 +23,9 @@ const redHatMono = Red_Hat_Mono({
 });
 
 export const metadata: Metadata = {
-  title: "Orchestrator",
+  title: "Agent-Network",
   description:
-    "Run explicit plans and saved workflows with permissions, sandboxed Python, and signed receipts.",
+    "A network-based ecosystem for AI Agents to communicate and work together.",
 };
 
 export default function RootLayout({
