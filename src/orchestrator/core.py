@@ -74,7 +74,7 @@ from orchestrator.permissions import ApprovalManager, PermissionManager, PlanAut
 from orchestrator.registry.registry import ToolRegistry
 from orchestrator.resolution import ConflictResolver
 from orchestrator.routing import Planner, RoutingService, build_planner, build_proposal
-from orchestrator.tools import FileProcessingTool, SearchBackend, WebSearchTool
+from orchestrator.tools import FileProcessingTool
 from orchestrator.tools.python_exec import build_python_tool
 
 _log = logging.getLogger(__name__)
@@ -229,12 +229,8 @@ class RequestStore:
         return sorted(self._records.values(), key=lambda r: r.updated_at, reverse=True)[:limit]
 
 
-async def register_default_tools(
-    registry: ToolRegistry, settings: Settings, *, search_backend: SearchBackend | None = None
-) -> None:
-    """File processing and Python execution always; web search only with a real backend —
-    registering one that returns nothing would present 'no results' as an answer.
-    ``search_backend`` overrides ``settings.search_backend``."""
+async def register_default_tools(registry: ToolRegistry, settings: Settings) -> None:
+    """Register the built-in file processing and Python execution tools."""
     root = settings.file_tool_root
     root.mkdir(parents=True, exist_ok=True)
     await registry.register(FileProcessingTool(root), replace_existing=True)
@@ -246,29 +242,6 @@ async def register_default_tools(
         _log.warning("python_exec runs in a plain subprocess, which is not a security sandbox; "
                      "see scripts/fetch_python_wasm.py and ORCH_PYTHON_SANDBOX")
     await registry.register(python_tool, replace_existing=True)
-    if search_backend is None and settings.search_backend == "anthropic":
-        import anthropic
-
-        from orchestrator.tools.anthropic_search import AnthropicSearchBackend
-
-        key = settings.api_key_for("anthropic")
-        client = anthropic.AsyncAnthropic(api_key=key) if key else anthropic.AsyncAnthropic()
-        search_backend = AnthropicSearchBackend(
-            client, model=settings.effective_search_model, max_uses=settings.search_max_uses
-        )
-    elif search_backend is None and settings.search_backend == "gemini":
-        from orchestrator.routing.gemini_planner import make_gemini_client
-        from orchestrator.tools.gemini_search import GeminiSearchBackend
-
-        search_backend = GeminiSearchBackend(
-            make_gemini_client(settings.api_key_for("gemini")), model=settings.effective_search_model
-        )
-    elif search_backend is None and settings.search_backend == "tavily":
-        from orchestrator.tools.tavily_search import TavilySearchBackend
-
-        search_backend = TavilySearchBackend(search_depth=settings.tavily_search_depth)
-    if search_backend is not None:
-        await registry.register(WebSearchTool(search_backend), replace_existing=True)
 
 
 def _now() -> datetime:

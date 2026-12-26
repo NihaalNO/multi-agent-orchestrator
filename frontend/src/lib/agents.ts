@@ -30,21 +30,8 @@ export const AGENT_CATALOGUE: AgentDefinition[] = [
     capabilities: ["code.python.execute", "data.compute"],
   },
   {
-    id: "web-researcher",
-    code: "03",
-    name: "Web Researcher",
-    category: "Research",
-    role: "Gathers live benchmarks, news, and industry context from the web.",
-    features: [
-      "Searches current web sources via Tavily",
-      "Deduplicates overlapping URLs automatically",
-      "Returns clickable citations with dates",
-    ],
-    capabilities: ["web.search"],
-  },
-  {
     id: "doc-reader",
-    code: "04",
+    code: "03",
     name: "Document Reader",
     category: "Data & Files",
     role: "Extracts grounded facts and quotes from text and JSON uploads.",
@@ -57,7 +44,7 @@ export const AGENT_CATALOGUE: AgentDefinition[] = [
   },
   {
     id: "code-builder",
-    code: "05",
+    code: "04",
     name: "Code Builder",
     category: "Code & Compute",
     role: "Drafts clean, runnable code shown in an interactive console.",
@@ -69,17 +56,17 @@ export const AGENT_CATALOGUE: AgentDefinition[] = [
     capabilities: ["code.python.execute"],
   },
   {
-    id: "fact-checker",
-    code: "06",
-    name: "Fact Checker",
+    id: "receipt-auditor",
+    code: "05",
+    name: "Receipt Auditor",
     category: "Verification",
-    role: "Cross-checks claims against evidence and flags discrepancies.",
+    role: "Replays steps deterministically and verifies signed run receipts.",
     features: [
-      "Detects conflicting or stale tool results",
-      "Verifies every headline number against evidence",
+      "Re-runs read & compute steps to detect drift",
+      "Cross-checks outputs against recorded hashes",
       "Signs off runs with an Ed25519 receipt",
     ],
-    capabilities: ["web.search", "data.compute"],
+    capabilities: ["data.compute"],
   },
 ];
 
@@ -89,7 +76,6 @@ export const POCKET_CATEGORIES: ("All" | AgentDefinition["category"])[] = [
   "All",
   "Data & Files",
   "Code & Compute",
-  "Research",
   "Verification",
 ];
 

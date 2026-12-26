@@ -59,9 +59,9 @@ class PluginLoadError(Exception):
 
 def builtin_specs() -> list[ToolSpec]:
     """Specs of the built-in tools, registered or not: their ids and capabilities are reserved."""
-    from orchestrator.tools import file_processing, python_exec, web_search
+    from orchestrator.tools import file_processing, python_exec
 
-    return [file_processing.SPEC, python_exec.SPEC, web_search.build_spec()]
+    return [file_processing.SPEC, python_exec.SPEC]
 
 
 def _reserved(registry: ToolRegistry | None = None) -> tuple[set[str], dict[str, str]]:

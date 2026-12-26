@@ -240,23 +240,8 @@ class OpenAICompatComposer:
 
 
 def build_composer(settings: Any) -> AnswerComposer | None:
-    """The answer composer for the configured planner provider, or None when answers are off or
-    the provider has no composer yet (Anthropic and Gemini planners: deterministic summary only)."""
-    if settings.answers == "off":
-        return None
-    provider = (settings.llm_provider or "").lower()
-    from orchestrator.routing.openai_compat_planner import PROVIDERS, make_openai_compat_client
-
-    if provider not in PROVIDERS:
-        return None
-    profile = PROVIDERS[provider]
-    base_url = profile.resolve_base_url(settings.llm_base_url)
-    client = make_openai_compat_client(profile, api_key=settings.api_key_for(provider), base_url=base_url)
-    model = settings.planner_model or profile.default_model
-    if not model:
-        return None  # the planner reports the missing model; no answer without one
-    json_mode = settings.llm_json_mode if settings.llm_json_mode != "auto" else profile.json_mode(model, base_url)
-    return OpenAICompatComposer(profile, client, model=model, json_mode=json_mode, base_url=base_url)
+    """Built-in LLM answer composers have been removed; returns None (deterministic summary only)."""
+    return None
 
 
 # --------------------------------------------------------------------------------- verification

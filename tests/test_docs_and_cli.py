@@ -34,7 +34,7 @@ def test_no_documented_setting_is_stale():
 
 def test_every_route_is_documented():
     text = (DOCS / "API.md").read_text(encoding="utf-8")
-    app = create_app(settings=Settings(llm_provider="rule_based"))
+    app = create_app(settings=Settings(llm_provider="none"))
     paths = {r.path for r in app.routes if hasattr(r, "methods") and not r.path.startswith(("/docs", "/openapi", "/redoc"))}
     missing = sorted(p for p in paths if p not in text)
     assert not missing, f"undocumented routes: {missing}"
@@ -94,7 +94,6 @@ def test_check_config_flags_common_mistakes(tmp_path):
     text = " ".join(warnings)
     assert not errors
     assert "ORCH_PRINCIPALS_PATH is not set" in text and "ORCH_POLICY_PATH is not set" in text
-    assert "no API key is set" in text
 
 
 def test_check_config_with_example_files(tmp_path):
@@ -102,26 +101,18 @@ def test_check_config_with_example_files(tmp_path):
 
     generate_key(tmp_path / "receipt-key.pem")
     settings = Settings(policy_path=ROOT / "config/policy.example.json",
-                        principals_path=ROOT / "config/principals.example.json", llm_provider="rule_based",
+                        principals_path=ROOT / "config/principals.example.json", llm_provider="none",
                         state_path=tmp_path / "state.db", receipt_key_path=tmp_path / "receipt-key.pem")
     errors, warnings = check_config(settings, environ={})
     assert not errors
     assert warnings[0] == "principals file still contains the example placeholder hashes."
-    assert warnings[1].startswith("ORCH_SEARCH_BACKEND is 'none'") and len(warnings) == 2
-
-
-def test_check_config_search_backend_without_key():
-    _, warnings = check_config(Settings(llm_provider="rule_based", search_backend="anthropic"), environ={})
-    assert any("search backend is 'anthropic'" in w for w in warnings)
-    _, warnings = check_config(Settings(llm_provider="rule_based", search_backend="anthropic"),
-                               environ={"ANTHROPIC_API_KEY": "x"})
-    assert not any("search" in w.lower() for w in warnings)
+    assert len(warnings) == 1
 
 
 def test_check_config_reports_broken_files(tmp_path):
     bad = tmp_path / "policy.json"
     bad.write_text("{not json", encoding="utf-8")
-    errors, _ = check_config(Settings(policy_path=bad, llm_provider="rule_based"), environ={})
+    errors, _ = check_config(Settings(policy_path=bad, llm_provider="none"), environ={})
     assert errors and errors[0].startswith("policy:")
 
 
@@ -132,7 +123,7 @@ def test_serve_refuses_to_start_with_broken_config(monkeypatch, tmp_path, capsys
         raise AssertionError("uvicorn must not start with a broken config")
 
     monkeypatch.setattr(uvicorn, "run", must_not_run)
-    monkeypatch.setenv("ORCH_LLM_PROVIDER", "rule_based")
+    monkeypatch.setenv("ORCH_LLM_PROVIDER", "none")
     monkeypatch.setenv("ORCH_POLICY_PATH", str(tmp_path / "missing-policy.json"))
     monkeypatch.setenv("ORCH_PRINCIPALS_PATH", str(tmp_path / "missing-principals.json"))
     assert main(["serve"]) == 1
@@ -141,10 +132,10 @@ def test_serve_refuses_to_start_with_broken_config(monkeypatch, tmp_path, capsys
 
 
 def test_check_config_receipt_key(tmp_path):
-    _, warnings = check_config(Settings(llm_provider="rule_based"), environ={})
+    _, warnings = check_config(Settings(llm_provider="none"), environ={})
     assert any("receipts are hash-chained but not signed" in w for w in warnings)
     (tmp_path / "bad.pem").write_text("not a key", encoding="utf-8")
-    errors, _ = check_config(Settings(llm_provider="rule_based", receipt_key_path=tmp_path / "bad.pem"), environ={})
+    errors, _ = check_config(Settings(llm_provider="none", receipt_key_path=tmp_path / "bad.pem"), environ={})
     assert any(e.startswith("receipts: cannot load the receipt signing key") for e in errors)
-    _, warnings = check_config(Settings(llm_provider="rule_based", receipts="off"), environ={})
+    _, warnings = check_config(Settings(llm_provider="none", receipts="off"), environ={})
     assert not any("receipt" in w for w in warnings)

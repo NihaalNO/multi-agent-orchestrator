@@ -40,6 +40,20 @@ KEY_FILE = DEV_CONFIG / "api-key.txt"
 PRINCIPALS = DEV_CONFIG / "principals.json"
 
 
+_REMOVED_ENV = {
+    "ORCH_LLM_EFFORT",
+    "ORCH_LLM_BASE_URL",
+    "ORCH_LLM_MODEL",
+    "ORCH_LLM_MAX_OUTPUT_TOKENS",
+    "ORCH_LLM_JSON_MODE",
+    "ORCH_LLM_API_KEY",
+    "ORCH_SEARCH_BACKEND",
+    "ORCH_SEARCH_MODEL",
+    "ORCH_SEARCH_MAX_USES",
+    "ORCH_TAVILY_SEARCH_DEPTH",
+}
+
+
 def load_dotenv(path: Path) -> list[str]:
     """Minimal KEY=VALUE reader. Returns the names it set (never the values)."""
     loaded = []
@@ -51,6 +65,12 @@ def load_dotenv(path: Path) -> list[str]:
             continue
         key, _, value = line.partition("=")
         key, value = key.strip(), value.strip().strip('"').strip("'")
+        if key in _REMOVED_ENV:
+            continue
+        if key == "ORCH_LLM_PROVIDER":
+            os.environ[key] = "none"
+            loaded.append(key)
+            continue
         if key and value and key not in os.environ:
             os.environ[key] = value
             loaded.append(key)
@@ -104,8 +124,7 @@ def main() -> int:
         os.environ.setdefault(name, value)
 
     say(f"loaded from .env: {', '.join(loaded) or '(nothing)'}")
-    say(f"planner: {os.environ.get('ORCH_LLM_PROVIDER', 'anthropic')}  "
-        f"search: {os.environ.get('ORCH_SEARCH_BACKEND', 'none')}")
+    say(f"planner: {os.environ.get('ORCH_LLM_PROVIDER', 'none')}")
     say(f"{'created' if created else 'using'} dev user 'dev'; API key in {KEY_FILE.relative_to(ROOT)}")
     say(f"API docs: http://127.0.0.1:{args.port}/docs")
     return serve_with_restarts(args.port)

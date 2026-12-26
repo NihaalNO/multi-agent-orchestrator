@@ -12,7 +12,7 @@ from orchestrator.errors import ConfigurationError, NoMatchingToolError, Permiss
 from orchestrator.observability.audit import AuditLog
 from orchestrator.permissions.manager import PermissionManager, PlanAuthorization
 from orchestrator.registry.registry import ToolRegistry
-from orchestrator.routing.planner import Planner, RuleBasedPlanner, ToolCatalog
+from orchestrator.routing.planner import NoPlanner, Planner, ToolCatalog
 from orchestrator.routing.router import CapabilityRouter
 
 
@@ -20,35 +20,12 @@ _CSV_PATH = re.compile(r"[\w\-./]+\.csv\b", re.IGNORECASE)
 
 
 def build_planner(settings: Settings, audit: AuditLog | None = None) -> Planner:
-    provider = (settings.llm_provider or "").lower()
-    if provider == "rule_based":
-        return RuleBasedPlanner()
-    key = settings.api_key_for(provider)
-    if provider == "anthropic":
-        import anthropic
-
-        from orchestrator.routing.anthropic_planner import AnthropicPlanner
-
-        client = anthropic.AsyncAnthropic(api_key=key) if key else anthropic.AsyncAnthropic()
-        return AnthropicPlanner(client, model=settings.planner_model, effort=settings.llm_effort, audit=audit)
-    if provider == "gemini":
-        from orchestrator.routing.gemini_planner import GeminiPlanner, make_gemini_client
-
-        return GeminiPlanner(make_gemini_client(key), model=settings.planner_model, audit=audit)
-    from orchestrator.routing.openai_compat_planner import PROVIDERS, OpenAICompatPlanner, make_openai_compat_client
-
-    if provider in PROVIDERS:
-        profile = PROVIDERS[provider]
-        base_url = profile.resolve_base_url(settings.llm_base_url)
-        client = make_openai_compat_client(profile, api_key=key, base_url=base_url)
-        return OpenAICompatPlanner(
-            profile, client, model=settings.planner_model, base_url=base_url,
-            json_mode=None if settings.llm_json_mode == "auto" else settings.llm_json_mode,
-            max_output_tokens=settings.llm_max_output_tokens, audit=audit,
-        )
+    provider = (settings.llm_provider or "none").lower()
+    if provider == "none":
+        return NoPlanner()
     raise ConfigurationError(
-        f"unknown llm_provider {settings.llm_provider!r}; expected one of "
-        "'anthropic', 'gemini', 'groq', 'ollama', 'openai', 'rule_based'"
+        f"LLM and rule-based planners have been removed; got llm_provider={settings.llm_provider!r}. "
+        "Set ORCH_LLM_PROVIDER=none or pass a custom Planner instance."
     )
 
 

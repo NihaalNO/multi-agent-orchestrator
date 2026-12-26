@@ -205,22 +205,8 @@ class OpenAICompatCodeWriter:
 
 
 def build_code_writer(settings: Any) -> CodeWriter | None:
-    """A code writer for the configured planner provider, or None (Anthropic, Gemini and the offline
-    planner have none yet: code requests then go the ordinary tool path)."""
-    provider = (settings.llm_provider or "").lower()
-    from orchestrator.routing.openai_compat_planner import PROVIDERS, make_openai_compat_client
-
-    if provider not in PROVIDERS:
-        return None
-    profile = PROVIDERS[provider]
-    base_url = profile.resolve_base_url(settings.llm_base_url)
-    model = settings.planner_model or profile.default_model
-    if not model:
-        return None
-    client = make_openai_compat_client(profile, api_key=settings.api_key_for(provider), base_url=base_url)
-    json_mode = settings.llm_json_mode if settings.llm_json_mode != "auto" else profile.json_mode(model, base_url)
-    return OpenAICompatCodeWriter(profile, client, model=model, json_mode=json_mode, base_url=base_url,
-                                  max_output_tokens=max(settings.llm_max_output_tokens, 4096))
+    """Built-in LLM code writers have been removed; returns None."""
+    return None
 
 
 def latest_code(records: Sequence[Any]) -> CodeAnswer | None:

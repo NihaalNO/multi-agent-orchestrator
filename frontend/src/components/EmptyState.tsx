@@ -18,8 +18,8 @@ export function EmptyState({ userId, can, onPickPrompt }: EmptyStateProps) {
     },
     {
       k: "2",
-      label: "Search the web for the latest SaaS revenue growth benchmarks",
-      prompt: "Search the web for the latest SaaS revenue growth benchmarks.",
+      label: "List files in your folder and inspect a JSON or text note",
+      prompt: `List users/${userId} and inspect notes.txt.`,
     },
     {
       k: "3",
