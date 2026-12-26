@@ -42,6 +42,7 @@ from fastapi.responses import JSONResponse, RedirectResponse, Response, Streamin
 from pydantic import BaseModel, Field
 
 from orchestrator.core import Orchestrator, RequestRecord, RequestState, register_default_tools
+from orchestrator.langgraph_orchestrator import GraphResumeRequest, GraphRunRequest, LangGraphOrchestrator
 from orchestrator.observability import InMemoryAuditSink, JsonlAuditSink, LoggingAuditSink, MetricsSink
 
 from orchestrator import __version__
@@ -318,6 +319,7 @@ def create_app(
         )
 
     plugins = PluginLoader(settings, audit)
+    langgraph_orch = LangGraphOrchestrator(registry=registry, permissions=permissions)
 
     @asynccontextmanager
     async def lifespan(_: FastAPI) -> AsyncIterator[None]:
@@ -348,6 +350,7 @@ def create_app(
     app.state.orchestrator = orchestrator
     app.state.metrics = metrics
     app.state.plugins = plugins
+    app.state.langgraph = langgraph_orch
 
     @app.exception_handler(OrchestratorError)
     async def _orchestrator_error(_: Request, exc: OrchestratorError) -> JSONResponse:
@@ -398,6 +401,16 @@ def create_app(
         target = _NEXT_OUT / "pockets.html"
         if not target.is_file():
             target = _NEXT_OUT / "pockets" / "index.html"
+        if not target.is_file():
+            raise HTTPException(404, "not found")
+        body = target.read_bytes()
+        return Response(body, media_type="text/html; charset=utf-8", headers=_next_csp_headers(body))
+
+    @app.get("/workflows/builder", include_in_schema=False)
+    async def workflows_builder_page() -> Response:
+        target = _NEXT_OUT / "workflows" / "builder.html"
+        if not target.is_file():
+            target = _NEXT_OUT / "workflows" / "builder" / "index.html"
         if not target.is_file():
             raise HTTPException(404, "not found")
         body = target.read_bytes()
@@ -614,6 +627,38 @@ def create_app(
         """Save the plan of one of your requests whose every step succeeded; it waits for an admin's review."""
         return orchestrator.save_workflow(body.request_id, principal, name=body.name, description=body.description,
                                           parameters=body.parameters).public()
+
+    @app.post("/langgraph/runs")
+    async def start_langgraph_run(body: GraphRunRequest, principal: PrincipalDep) -> JSONResponse:
+        """Compile and run a LangGraph agent-to-agent workflow."""
+        try:
+            snap = await langgraph_orch.start(body, principal)
+        except ValueError as exc:
+            raise HTTPException(422, str(exc)) from exc
+        code = 202 if snap.status == "awaiting_approval" else 200
+        return JSONResponse(status_code=code, content=snap.model_dump(mode="json"))
+
+    @app.get("/langgraph/runs/{run_id}")
+    async def get_langgraph_run(run_id: str, principal: PrincipalDep) -> dict[str, Any]:
+        """Inspect shared state, messages and checkpoint id for a LangGraph run."""
+        try:
+            return langgraph_orch.get(run_id, principal).model_dump(mode="json")
+        except KeyError as exc:
+            raise HTTPException(404, str(exc)) from exc
+        except PermissionError as exc:
+            raise HTTPException(403, str(exc)) from exc
+
+    @app.post("/langgraph/runs/{run_id}/resume")
+    async def resume_langgraph_run(
+        run_id: str, body: GraphResumeRequest, principal: PrincipalDep
+    ) -> dict[str, Any]:
+        """Resume a checkpointed LangGraph run with a human approval decision."""
+        try:
+            return (await langgraph_orch.resume(run_id, body, principal)).model_dump(mode="json")
+        except KeyError as exc:
+            raise HTTPException(404, str(exc)) from exc
+        except PermissionError as exc:
+            raise HTTPException(403, str(exc)) from exc
 
     @app.get("/workflows/{workflow_id}")
     async def get_workflow(workflow_id: str, principal: PrincipalDep) -> dict[str, Any]:
