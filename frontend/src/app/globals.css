@@ -2294,6 +2294,234 @@ details.block > summary .count {
   color: var(--color-muted);
 }
 
+.wf-run-bar {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--space-md);
+}
+
+.wf-snapshot {
+  margin-top: var(--space-lg);
+  display: grid;
+  gap: var(--space-md);
+}
+
+.wf-snapshot-head {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--space-md);
+}
+
+.wf-card-actions {
+  display: grid;
+  gap: var(--space-sm);
+}
+
+.metrics-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(180px, 1fr));
+  gap: var(--space-lg);
+  margin: var(--space-lg) 0;
+}
+
+/* ---- Result Formatter readable report ---- */
+.fmt-report {
+  display: grid;
+  gap: var(--space-lg);
+  margin: var(--space-md) 0;
+}
+
+.fmt-head h3 {
+  margin: 0 0 4px;
+  font-size: 20px;
+}
+
+.fmt-value {
+  font-size: 38px !important;
+}
+
+.fmt-sections {
+  display: grid;
+  gap: var(--space-md);
+}
+
+.fmt-section {
+  border-top: var(--rule-hair) solid var(--color-ink);
+  padding-top: var(--space-sm);
+  display: grid;
+  gap: var(--space-sm);
+}
+
+.fmt-section-head {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--space-sm);
+}
+
+.fmt-section-head .tag {
+  margin-left: auto;
+}
+
+.fmt-kv {
+  margin: 0;
+  display: grid;
+  gap: 2px;
+}
+
+.fmt-kv-row {
+  display: grid;
+  grid-template-columns: 180px minmax(0, 1fr);
+  gap: var(--space-md);
+  padding: 5px 0;
+  border-bottom: var(--rule-hair) solid var(--color-rule);
+  font-size: var(--t-meta);
+}
+
+.fmt-kv-row dt {
+  color: var(--color-muted);
+  font-weight: 500;
+}
+
+.fmt-kv-row dd {
+  margin: 0;
+  font-family: var(--font-outlier);
+  overflow-wrap: anywhere;
+}
+
+.fmt-table-wrap {
+  overflow-x: auto;
+  display: grid;
+  gap: var(--space-xs);
+}
+
+.fmt-table {
+  width: 100%;
+  border-collapse: collapse;
+  font-size: var(--t-meta);
+  background: var(--color-paper-2);
+  border: var(--rule-hair) solid var(--color-rule);
+}
+
+.fmt-table th,
+.fmt-table td {
+  text-align: left;
+  padding: 6px 10px;
+  border-bottom: var(--rule-hair) solid var(--color-rule);
+  white-space: nowrap;
+}
+
+.fmt-table th {
+  font-weight: 500;
+  color: var(--color-muted);
+  background: var(--color-paper);
+  border-bottom: var(--rule-hair) solid var(--color-ink);
+}
+
+.fmt-table td {
+  font-family: var(--font-outlier);
+}
+
+.builder-layout {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) 340px;
+  gap: var(--space-xl);
+  align-items: start;
+}
+
+.builder-main {
+  min-width: 0;
+  display: grid;
+  gap: var(--space-xl);
+}
+
+.builder-inspector {
+  position: sticky;
+  top: var(--space-xl);
+  display: grid;
+  gap: var(--space-lg);
+}
+
+.inspector-box {
+  display: grid;
+  gap: var(--space-md);
+}
+
+.inspector-field {
+  display: grid;
+  gap: 4px;
+  font-size: var(--t-meta);
+}
+
+.inspector-field > span {
+  font-weight: 500;
+  color: var(--color-muted);
+}
+
+.inspector-field input[type="text"],
+.inspector-field select,
+.inspector-field textarea {
+  min-height: 38px;
+  padding: 6px var(--space-sm);
+  border: var(--rule-hair) solid var(--color-muted);
+  border-radius: 4px;
+  background: var(--color-paper-2);
+  color: var(--color-ink);
+  font-family: var(--font-body);
+  font-size: var(--t-meta);
+  width: 100%;
+}
+
+.inspector-field textarea {
+  font-family: var(--font-outlier);
+  line-height: 1.45;
+  resize: vertical;
+}
+
+.wb-wire {
+  cursor: pointer;
+  pointer-events: stroke;
+}
+
+.wb-wire.conditional {
+  stroke-dasharray: 6 4;
+}
+
+.wb-wire.selected {
+  stroke: var(--color-accent);
+  stroke-width: 3;
+}
+
+.wb-cond-bg {
+  fill: var(--color-accent-soft);
+  stroke: var(--color-ink);
+  stroke-width: 1;
+  cursor: pointer;
+}
+
+.wb-cond-text {
+  font-family: var(--font-outlier);
+  font-size: 11px;
+  fill: var(--color-ink);
+  cursor: pointer;
+}
+
+.wb-node.selected {
+  box-shadow: 0 0 0 2px var(--color-accent), var(--shadow-lift);
+}
+
+@media (max-width: 1120px) {
+  .builder-layout {
+    grid-template-columns: minmax(0, 1fr);
+  }
+  .builder-inspector {
+    position: static;
+  }
+}
+
 @media (max-width: 720px) {
   .top-nav {
     overflow-x: auto;

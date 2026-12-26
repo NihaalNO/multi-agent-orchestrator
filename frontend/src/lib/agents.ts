@@ -68,6 +68,19 @@ export const AGENT_CATALOGUE: AgentDefinition[] = [
     ],
     capabilities: ["data.compute"],
   },
+  {
+    id: "result-formatter",
+    code: "06",
+    name: "Result Formatter",
+    category: "Verification",
+    role: "Turns raw JSON execution results into user-friendly summaries and tables.",
+    features: [
+      "Works on every workflow returning JSON results",
+      "Extracts headline metrics, counts, and status lines",
+      "Formats nested JSON and row lists into clean views",
+    ],
+    capabilities: ["data.compute"],
+  },
 ];
 
 export const AGENT_BY_ID = new Map(AGENT_CATALOGUE.map((a) => [a.id, a]));
