@@ -10,3 +10,7 @@ dist/
 config/policy.json
 config/principals.json
 config/dev/
+frontend/node_modules/
+frontend/.next/
+frontend/out/
+frontend/next-env.d.ts

@@ -399,8 +399,11 @@ Delete a file you may delete. `404` if it does not exist. Deletions are audited 
 | Endpoint | Returns |
 |---|---|
 | `GET /health` | `{"status": "ok", "version": "…"}` — public, for load balancers and container health checks |
-| `GET /ui`, `GET /ui/{name}` | the browser chat page and its `chat.css` / `chat.js` — public static files with a strict CSP; the page asks for your API key and calls the endpoints below. `GET /` redirects here |
-| `GET /ui/fonts/{name}` | the chat's self-hosted fonts (Public Sans, Barlow Condensed; SIL OFL, licenses beside them in `static/fonts/`), public, cached for a year |
+| `GET /ui`, `GET /ui/{name}` | the browser chat page (serves the Next.js static export from `frontend/out` when built, falling back to `chat.html` / `chat.css` / `chat.js`) — public static files with a strict CSP; `GET /` redirects here |
+| `GET /_next/{asset_path:path}` | static JS/CSS chunks for the built Next.js frontend (`frontend/out/_next/`), public, path-checked |
+| `GET /fonts/{name}` | self-hosted fonts for the Next.js frontend (`frontend/out/fonts/`), public, cached for a year |
+| `GET /ui/fonts/{name}` | the legacy chat's self-hosted fonts (Public Sans, Barlow Condensed; SIL OFL, licenses beside them in `static/fonts/`), public, cached for a year |
+| `GET /auth/dev-session` | local development helper only (enabled by `scripts/dev_server.py` via `ORCH_DEV_AUTO_SIGNIN_KEY` for loopback requests; returns `404` otherwise) |
 | `GET /me` | your user id and roles |
 | `GET /tools` | every registered tool with its spec and runtime state (`enabled`, `health`, `available`) |
 | `GET /tools?capability=web.search` | ranked `(tool, operation)` candidates for a capability |

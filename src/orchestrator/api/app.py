@@ -24,9 +24,13 @@ Status codes: 200 completed/failed, 202 awaiting approval, 4xx/5xx rejected (bod
 # No `from __future__ import annotations` here: FastAPI must resolve the closure-local
 # dependency aliases (PrincipalDep, AdminDep, ...) at route-definition time.
 import asyncio
+import base64
+import hashlib
 import json
 import logging
+import mimetypes
 import os
+import re
 import uuid
 from contextlib import asynccontextmanager
 from datetime import timedelta
@@ -118,6 +122,7 @@ def _status_for(exc: OrchestratorError) -> int:
 # Chat UI: static files, read on each request (they are small). The page holds no data and no
 # secrets; it calls the same authenticated endpoints as any client, with the key the user enters.
 _UI_DIR = Path(__file__).parent / "static"
+_NEXT_OUT = Path(__file__).resolve().parents[3] / "frontend" / "out"
 _UI_TYPES = {
     "chat.html": "text/html; charset=utf-8",
     "chat.css": "text/css; charset=utf-8",
@@ -131,6 +136,43 @@ _UI_HEADERS = {
     "Referrer-Policy": "no-referrer",
     "Cache-Control": "no-cache",
 }
+_INLINE_SCRIPT_RE = re.compile(rb"<script(?:\s[^>]*)?>(.*?)</script>", re.DOTALL | re.IGNORECASE)
+
+
+def _next_csp_headers(html_bytes: bytes) -> dict[str, str]:
+    """Compute SHA-256 script hashes for Next.js static export inline bootstrap scripts."""
+    hashes: list[str] = []
+    for match in _INLINE_SCRIPT_RE.finditer(html_bytes):
+        body = match.group(1)
+        if not body.strip():
+            continue
+        digest = base64.b64encode(hashlib.sha256(body).digest()).decode("ascii")
+        hashes.append(f"'sha256-{digest}'")
+    script_src = " ".join(["'self'", *hashes])
+    return {
+        "Content-Security-Policy": (
+            f"default-src 'none'; script-src {script_src}; style-src 'self'; "
+            "connect-src 'self'; img-src 'self' data:; font-src 'self'; "
+            "base-uri 'none'; form-action 'none'; frame-ancestors 'none'"
+        ),
+        "X-Content-Type-Options": "nosniff",
+        "Referrer-Policy": "no-referrer",
+        "Cache-Control": "no-cache",
+    }
+
+
+def _safe_next_file(rel: str) -> Response:
+    base = _NEXT_OUT.resolve()
+    target = (base / rel).resolve()
+    if not str(target).startswith(str(base) + os.sep) or not target.is_file():
+        raise HTTPException(404, "not found")
+    media_type = mimetypes.guess_type(target.name)[0] or "application/octet-stream"
+    cache = "public, max-age=31536000, immutable" if rel.startswith("_next/static/") or rel.startswith("fonts/") else "no-cache"
+    return Response(
+        target.read_bytes(),
+        media_type=media_type,
+        headers={"X-Content-Type-Options": "nosniff", "Cache-Control": cache},
+    )
 
 
 # Self-hosted fonts (SIL OFL; licenses beside them). Only these names are served.
@@ -348,7 +390,19 @@ def create_app(
 
     @app.get("/ui", include_in_schema=False)
     async def chat_page() -> Response:
+        next_index = _NEXT_OUT / "index.html"
+        if next_index.is_file():
+            body = next_index.read_bytes()
+            return Response(body, media_type="text/html; charset=utf-8", headers=_next_csp_headers(body))
         return _ui_file("chat.html")
+
+    @app.get("/_next/{asset_path:path}", include_in_schema=False)
+    async def next_asset(asset_path: str) -> Response:
+        return _safe_next_file(f"_next/{asset_path}")
+
+    @app.get("/fonts/{name}", include_in_schema=False)
+    async def next_font(name: str) -> Response:
+        return _safe_next_file(f"fonts/{name}")
 
     @app.get("/ui/fonts/{name}", include_in_schema=False)
     async def chat_font(name: str) -> Response:
