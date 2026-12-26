@@ -4,6 +4,7 @@ export interface WorkflowEdge {
   id: string;
   from: string; // node id
   to: string; // node id
+  condition?: string | null;
 }
 
 export interface WorkflowNode {
@@ -14,6 +15,10 @@ export interface WorkflowNode {
   subtitle: string;
   x: number;
   y: number;
+  toolId?: string | null;
+  operation?: string | null;
+  args?: Record<string, unknown>;
+  requiresApproval?: boolean;
 }
 
 export interface PredefinedWorkflow {
@@ -36,18 +41,20 @@ export const PREDEFINED_WORKFLOWS: PredefinedWorkflow[] = [
     orchestratorName: "Tabular Orchestrator",
     orchestratorRole: "Loads CSV schema, delegates Python aggregation, and verifies receipt.",
     description:
-      "Reads an uploaded CSV file, runs summary statistics in the Python sandbox, and finishes with an audited receipt.",
-    agentIds: ["data-analyst", "python-quant", "receipt-auditor"],
+      "Reads an uploaded CSV file, runs summary statistics in the Python sandbox, audits the run, and formats results into a clean report.",
+    agentIds: ["data-analyst", "python-quant", "receipt-auditor", "result-formatter"],
     nodes: [
-      { id: "orch", kind: "orchestrator", label: "Tabular Orchestrator", subtitle: "Routes & authorizes steps", x: 36, y: 150 },
-      { id: "n-csv", kind: "agent", agentId: "data-analyst", label: "CSV Data Analyst", subtitle: "file.read.csv", x: 310, y: 60 },
-      { id: "n-py", kind: "agent", agentId: "python-quant", label: "Python Quant", subtitle: "data.compute", x: 310, y: 240 },
-      { id: "n-aud", kind: "agent", agentId: "receipt-auditor", label: "Receipt Auditor", subtitle: "Ed25519 receipt", x: 590, y: 150 },
+      { id: "orch", kind: "orchestrator", label: "Tabular Orchestrator", subtitle: "Routes & authorizes steps", x: 24, y: 150 },
+      { id: "n-csv", kind: "agent", agentId: "data-analyst", label: "CSV Data Analyst", subtitle: "file.read.csv", x: 268, y: 56 },
+      { id: "n-py", kind: "agent", agentId: "python-quant", label: "Python Quant", subtitle: "data.compute", x: 268, y: 244 },
+      { id: "n-aud", kind: "agent", agentId: "receipt-auditor", label: "Receipt Auditor", subtitle: "Ed25519 receipt", x: 516, y: 150 },
+      { id: "n-fmt", kind: "agent", agentId: "result-formatter", label: "Result Formatter", subtitle: "JSON → readable report", x: 752, y: 150 },
     ],
     edges: [
       { id: "e1", from: "orch", to: "n-csv" },
       { id: "e2", from: "n-csv", to: "n-py" },
       { id: "e3", from: "n-py", to: "n-aud" },
+      { id: "e4", from: "n-aud", to: "n-fmt" },
     ],
   },
   {
@@ -123,6 +130,9 @@ export interface SavedWhiteboard {
   nodes: WorkflowNode[];
   edges: WorkflowEdge[];
   orchestratorName: string;
+  routeHint?: string;
+  payloadJson?: string;
+  requireApproval?: boolean;
 }
 
 export function loadWhiteboard(): SavedWhiteboard | null {
