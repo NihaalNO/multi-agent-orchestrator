@@ -349,6 +349,106 @@ details.block > summary .count { color: var(--ink-2); font-weight: 400; }
 .chip.error { color: var(--bad); border-color: var(--bad); }
 .only-narrow { display: none; }
 
+/* ---- agent pocket: card catalogue + cart ---- */
+.pocket-toggle { gap: var(--s2); }
+.pocket-count {
+  display: inline-flex; align-items: center; justify-content: center;
+  min-width: 22px; height: 22px; padding: 0 6px; border-radius: 999px;
+  background: var(--accent-soft); color: var(--accent);
+  font-family: var(--figure); font-weight: 600; font-size: 14px; line-height: 1;
+}
+.pocket-toggle[aria-expanded="true"] { border-color: var(--accent); background: var(--accent-soft); color: var(--ink); }
+.pocket-toggle[aria-expanded="true"] .pocket-count { background: var(--accent); color: var(--panel); }
+
+.pocket-view { flex: 1; min-height: 0; overflow-y: auto; padding: var(--s6) var(--s6) var(--s7); }
+.pocket-inner {
+  width: 100%; max-width: 1180px; margin-inline: auto;
+  display: grid; grid-template-columns: minmax(0, 1fr) 320px; gap: var(--s6); align-items: start;
+}
+.pocket-catalogue { min-width: 0; display: grid; gap: var(--s4); }
+.pocket-head { display: flex; justify-content: space-between; align-items: flex-start; gap: var(--s4); border-bottom: 2px solid var(--rule-strong); padding-bottom: var(--s3); }
+.pocket-head h1 { margin: 0 0 var(--s1); font-size: 28px; line-height: 1.15; letter-spacing: -0.015em; }
+.pocket-head p { margin: 0; color: var(--ink-2); max-width: 62ch; }
+
+.pocket-filters { display: flex; flex-wrap: wrap; gap: var(--s2); }
+.filter-pill {
+  min-height: 34px; padding: 0 var(--s3); border-radius: 999px;
+  border: 1px solid var(--rule); background: var(--panel); color: var(--ink-2);
+  font-size: var(--t-meta); font-weight: 600;
+}
+.filter-pill:hover { border-color: var(--ink-2); color: var(--ink); }
+.filter-pill[aria-selected="true"] { background: var(--ink); border-color: var(--ink); color: var(--panel); }
+
+.agent-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(260px, 1fr)); gap: var(--s4); }
+.agent-card {
+  display: flex; flex-direction: column; gap: var(--s3);
+  background: var(--panel); border: 1px solid var(--rule); border-radius: var(--radius); padding: var(--s4);
+  transition: border-color .15s, background .15s, transform .1s;
+}
+.agent-card:hover { border-color: var(--ink-2); }
+.agent-card.in-pocket { border-color: var(--accent); background: color-mix(in srgb, var(--accent-soft) 55%, var(--panel)); }
+.agent-card-top { display: flex; align-items: baseline; justify-content: space-between; gap: var(--s2); }
+.agent-code { font-family: var(--figure); font-weight: 600; font-size: 22px; line-height: 1; color: var(--accent); }
+.agent-cat {
+  font-size: 11px; font-weight: 700; text-transform: uppercase; letter-spacing: .04em;
+  color: var(--ink-2); background: var(--paper); padding: 2px 8px; border-radius: 999px; border: 1px solid var(--rule);
+}
+.agent-card h3 { margin: 0; font-size: 17px; line-height: 1.25; }
+.agent-role { margin: 0; font-size: var(--t-meta); color: var(--ink-2); line-height: 1.4; }
+.agent-features { margin: 0; padding-left: 18px; display: grid; gap: 4px; font-size: var(--t-meta); color: var(--ink); }
+.agent-caps { display: flex; flex-wrap: wrap; gap: 4px; margin-top: auto; padding-top: var(--s1); }
+.cap-tag { font-family: var(--mono); font-size: 11px; color: var(--accent); background: var(--accent-soft); padding: 2px 6px; border-radius: 4px; }
+.agent-card .btn { width: 100%; margin-top: var(--s1); }
+.agent-card.in-pocket .btn { background: var(--accent); border-color: var(--accent); color: var(--panel); }
+.agent-card.in-pocket .btn:hover:not(:disabled) { background: var(--ink); border-color: var(--ink); }
+
+.pocket-cart {
+  position: sticky; top: var(--s5);
+  background: var(--panel); border: 1px solid var(--rule); border-top: 3px solid var(--rule-strong);
+  border-radius: var(--radius); padding: var(--s4); display: grid; gap: var(--s3);
+}
+.pocket-cart-head { display: flex; align-items: center; justify-content: space-between; gap: var(--s2); }
+.pocket-cart-head h2 { margin: 0; font-size: var(--t-ui); }
+.pocket-cart-head .count { color: var(--ink-2); font-weight: 400; font-size: var(--t-meta); }
+.pocket-cart-list { list-style: none; margin: 0; padding: 0; display: grid; gap: var(--s2); }
+.pocket-cart-list:empty { display: none; }
+.pocket-cart-item {
+  display: grid; grid-template-columns: 28px minmax(0, 1fr) auto; gap: var(--s2); align-items: center;
+  padding: var(--s2); background: var(--paper); border: 1px solid var(--rule); border-radius: var(--radius);
+}
+.pocket-cart-item .code { font-family: var(--figure); font-weight: 600; font-size: 17px; color: var(--accent); }
+.pocket-cart-item .info { min-width: 0; }
+.pocket-cart-item b { display: block; font-size: var(--t-meta); font-weight: 600; line-height: 1.25; }
+.pocket-cart-item span { display: block; font-size: 12px; color: var(--ink-2); }
+.pocket-cart-item button {
+  border: 0; background: none; color: var(--ink-2); min-width: 28px; min-height: 28px; border-radius: 4px; font-size: 16px;
+}
+.pocket-cart-item button:hover { color: var(--bad); background: var(--bad-soft); }
+
+.pocket-caps-box { border-top: 1px solid var(--rule); padding-top: var(--s3); display: grid; gap: var(--s2); }
+.pocket-caps-box h3 { margin: 0; font-size: var(--t-meta); color: var(--ink-2); font-weight: 600; }
+.pocket-caps { display: flex; flex-wrap: wrap; gap: 4px; }
+.pocket-start { width: 100%; }
+.pocket-start-hint { margin: 0; font-size: var(--t-meta); color: var(--ink-2); text-align: center; }
+
+.pocket-strip { display: flex; flex-wrap: wrap; align-items: center; gap: var(--s2); font-size: var(--t-meta); }
+.pocket-strip-label { color: var(--ink-2); font-weight: 600; margin-right: 2px; }
+.pocket-pill {
+  display: inline-flex; align-items: center; gap: 6px;
+  font-size: var(--t-meta); font-weight: 600; color: var(--accent);
+  background: var(--accent-soft); border: 1px solid color-mix(in srgb, var(--accent) 25%, transparent);
+  border-radius: 999px; padding: 2px 4px 2px 10px;
+}
+.pocket-pill button { border: 0; background: none; color: var(--accent); min-width: 24px; min-height: 24px; border-radius: 999px; font-size: 15px; line-height: 1; }
+.pocket-pill button:hover { background: var(--accent); color: var(--panel); }
+.pocket-strip-empty { color: var(--warn); font-weight: 600; }
+.pocket-strip-edit { min-height: 28px; padding: 0 var(--s2); font-size: 12px; }
+
+@media (max-width: 960px) {
+  .pocket-inner { grid-template-columns: minmax(0, 1fr); }
+  .pocket-cart { position: static; }
+}
+
 @media (prefers-reduced-motion: no-preference) {
   .trace li.running .mark { animation: pulse 1.2s ease-in-out infinite; }
   @keyframes pulse { 50% { opacity: .35; } }

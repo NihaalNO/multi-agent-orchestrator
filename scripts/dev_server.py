@@ -98,6 +98,7 @@ def main() -> int:
         "ORCH_AUDIT_LOG_PATH": str(ROOT / "data" / "dev" / "audit.jsonl"),
         "ORCH_FILE_TOOL_ROOT": str(ROOT / "data" / "uploads"),
         "ORCH_RECEIPT_KEY_PATH": str(ensure_receipt_key()),
+        "ORCH_DEV_AUTO_SIGNIN_KEY": KEY_FILE.read_text(encoding="utf-8").strip(),
     }
     for name, value in defaults.items():
         os.environ.setdefault(name, value)

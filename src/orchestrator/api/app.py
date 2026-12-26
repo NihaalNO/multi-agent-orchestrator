@@ -26,6 +26,7 @@ Status codes: 200 completed/failed, 202 awaiting approval, 4xx/5xx rejected (bod
 import asyncio
 import json
 import logging
+import os
 import uuid
 from contextlib import asynccontextmanager
 from datetime import timedelta
@@ -358,6 +359,15 @@ def create_app(
         if name == "chat.html":
             raise HTTPException(404, "not found")
         return _ui_file(name)
+
+    @app.get("/auth/dev-session", include_in_schema=False)
+    async def dev_session(request: Request) -> JSONResponse:
+        # Only enabled by scripts/dev_server.py for local loopback requests.
+        dev_key = os.environ.get("ORCH_DEV_AUTO_SIGNIN_KEY", "").strip()
+        host = request.client.host if request.client else ""
+        if not dev_key or host not in {"127.0.0.1", "::1", "localhost"}:
+            raise HTTPException(404, "not found")
+        return JSONResponse({"api_key": dev_key}, headers={"Cache-Control": "no-store"})
 
     # ------------------------------------------------------------------ authenticated
 

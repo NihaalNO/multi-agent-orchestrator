@@ -13,6 +13,10 @@
 <body>
   <header class="bar">
     <span class="brand"><span class="brand-mark" aria-hidden="true"></span>Orchestrator</span>
+    <button id="pocket-toggle" class="btn small pocket-toggle" type="button" hidden aria-expanded="false" aria-controls="pocket-view">
+      <span>Agent Pocket</span>
+      <span id="pocket-count" class="pocket-count">0</span>
+    </button>
     <button id="new-conversation-top" class="btn quiet small only-narrow" type="button" hidden>New<span class="long">&nbsp;conversation</span></button>
     <span id="who" class="who" hidden></span>
     <button id="signout" class="btn small" type="button" hidden>Sign out</button>
@@ -45,6 +49,38 @@
     </nav>
 
     <main id="chat" class="chat">
+      <section id="pocket-view" class="pocket-view" aria-labelledby="pocket-title" hidden>
+        <div class="pocket-inner">
+          <div class="pocket-catalogue">
+            <header class="pocket-head">
+              <div>
+                <h1 id="pocket-title">Agent Pocket</h1>
+                <p>Pick the specialists you want in your pocket before starting a workflow. Each card lists its unique features and capabilities.</p>
+              </div>
+              <button id="pocket-back" class="btn small quiet" type="button" hidden>Back to chat</button>
+            </header>
+            <div id="pocket-notice" class="callout" role="status" hidden></div>
+            <div id="pocket-filters" class="pocket-filters" role="tablist" aria-label="Filter agents by category"></div>
+            <div id="agent-grid" class="agent-grid"></div>
+          </div>
+
+          <aside class="pocket-cart" aria-labelledby="pocket-cart-title">
+            <header class="pocket-cart-head">
+              <h2 id="pocket-cart-title">Your pocket <span id="pocket-cart-count" class="count">(0)</span></h2>
+              <button id="pocket-clear" class="btn small quiet" type="button" hidden>Clear all</button>
+            </header>
+            <p id="pocket-cart-empty" class="rail-empty">Your pocket is empty. Add one or more agents from the catalogue to start your workflow.</p>
+            <ul id="pocket-cart-list" class="pocket-cart-list"></ul>
+            <div id="pocket-caps-box" class="pocket-caps-box" hidden>
+              <h3>Unlocked capabilities</h3>
+              <div id="pocket-caps" class="pocket-caps"></div>
+            </div>
+            <button id="pocket-start" class="btn primary pocket-start" type="button" disabled>Start workflow</button>
+            <p id="pocket-start-hint" class="pocket-start-hint">Add at least one agent to enable your workflow.</p>
+          </aside>
+        </div>
+      </section>
+
       <div id="log" class="log"></div>
       <p id="status" class="sr" role="status" aria-live="polite"></p>
       <template id="empty-template">
@@ -63,6 +99,7 @@
 
       <form id="composer" class="composer">
         <div class="composer-inner">
+          <div id="pocket-strip" class="pocket-strip" aria-label="Active agents in pocket"></div>
           <div id="chips" class="chips"></div>
           <div class="row">
             <input id="file" type="file" hidden>

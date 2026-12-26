@@ -3,11 +3,109 @@
 "use strict";
 
 const KEY_STORE = "orch.apiKey";
+const POCKET_STORE = "orch.agentPocket";
 const $ = (id) => document.getElementById(id);
 // history: ids of this conversation's completed requests, oldest first. Follow-ups send the last
 // MAX_CONTEXT of them so the agent can use their results ("now double it").
 const MAX_CONTEXT = 5;
-const state = { key: null, me: null, attached: [], history: [], turns: 0, can: [] };
+const state = { key: null, me: null, attached: [], history: [], turns: 0, can: [], pocket: [], pocketCategory: "All", pocketOpen: false };
+
+// Pre-defined agents displayed in the Agent Pocket card catalogue.
+// Capabilities map directly to the orchestrator's registered tool capabilities.
+const AGENT_CATALOGUE = [
+  {
+    id: "data-analyst",
+    code: "01",
+    name: "CSV Data Analyst",
+    category: "Data & Files",
+    role: "Profiles uploaded spreadsheets and prepares clean tabular datasets.",
+    features: [
+      "Reads and validates CSV columns & rows",
+      "Spots missing values and numeric outliers",
+      "Produces structured summaries ready for math",
+    ],
+    capabilities: ["file.list", "file.read.csv", "data.tabular.load"],
+  },
+  {
+    id: "python-quant",
+    code: "02",
+    name: "Python Quant",
+    category: "Code & Compute",
+    role: "Executes sandboxed Python calculations for fast, auditable numbers.",
+    features: [
+      "Calculates averages, medians, growth & deltas",
+      "Runs safely inside the isolated Python sandbox",
+      "Logs exact inputs, stdout, and execution time",
+    ],
+    capabilities: ["code.python.execute", "data.compute"],
+  },
+  {
+    id: "web-researcher",
+    code: "03",
+    name: "Web Researcher",
+    category: "Research",
+    role: "Gathers live benchmarks, news, and industry context from the web.",
+    features: [
+      "Searches current web sources via Tavily",
+      "Deduplicates overlapping URLs automatically",
+      "Returns clickable citations with dates",
+    ],
+    capabilities: ["web.search"],
+  },
+  {
+    id: "doc-reader",
+    code: "04",
+    name: "Document Reader",
+    category: "Data & Files",
+    role: "Extracts grounded facts and quotes from text and JSON uploads.",
+    features: [
+      "Reads plain-text, notes, and JSON files",
+      "Cites exact passages in every answer",
+      "Keeps file access inside your user folder",
+    ],
+    capabilities: ["file.read.text", "file.list"],
+  },
+  {
+    id: "code-builder",
+    code: "05",
+    name: "Code Builder",
+    category: "Code & Compute",
+    role: "Drafts clean, runnable code shown in an interactive console.",
+    features: [
+      "Generates functions with clear explanations",
+      "Syntax-highlighted console with one-click copy",
+      "Tests Python snippets directly in the sandbox",
+    ],
+    capabilities: ["code.python.execute"],
+  },
+  {
+    id: "fact-checker",
+    code: "06",
+    name: "Fact Checker",
+    category: "Verification",
+    role: "Cross-checks claims against evidence and flags discrepancies.",
+    features: [
+      "Detects conflicting or stale tool results",
+      "Verifies every headline number against evidence",
+      "Signs off runs with an Ed25519 receipt",
+    ],
+    capabilities: ["web.search", "data.compute"],
+  },
+];
+
+const AGENT_BY_ID = new Map(AGENT_CATALOGUE.map((a) => [a.id, a]));
+const POCKET_CATEGORIES = ["All", ...new Set(AGENT_CATALOGUE.map((a) => a.category))];
+
+function pocketLoad() {
+  try {
+    const raw = sessionStorage.getItem(POCKET_STORE);
+    const parsed = raw ? JSON.parse(raw) : [];
+    return Array.isArray(parsed) ? parsed.filter((id) => AGENT_BY_ID.has(id)) : [];
+  } catch { return []; }
+}
+function pocketSave() {
+  try { sessionStorage.setItem(POCKET_STORE, JSON.stringify(state.pocket)); } catch { /* private mode */ }
+}
 
 // ------------------------------------------------------------------ helpers
 
@@ -172,14 +270,16 @@ async function signIn(key) {
   state.me = await res.json();
   storeSet(key);
   $("who").replaceChildren(el("strong", { text: state.me.user_id }), state.me.roles.map(humanize).join(" · ") || "No roles");
-  $("who").hidden = $("signout").hidden = $("new-conversation-top").hidden = false;
+  $("who").hidden = $("signout").hidden = $("new-conversation-top").hidden = $("pocket-toggle").hidden = false;
   $("signin").hidden = true;
+  state.pocket = pocketLoad();
   await loadCapabilities();
   resetConversation();
   loadWorkflows();
   $("workspace").hidden = false;
-  autosize();
-  $("text").focus();
+  renderPocketAll();
+  if (!state.pocket.length) openPocket();
+  else { closePocket(); autosize(); $("text").focus(); }
   return true;
 }
 
@@ -209,17 +309,155 @@ function resetConversation() {
 
 function signOut(message) {
   state.key = state.me = null;
+  state.pocket = [];
+  pocketSave();
   storeSet(null);
   resetConversation();
   $("workflows").replaceChildren();
   $("workflows-empty").hidden = false;
-  $("who").hidden = $("signout").hidden = $("new-conversation-top").hidden = true;
+  $("who").hidden = $("signout").hidden = $("new-conversation-top").hidden = $("pocket-toggle").hidden = true;
   $("workspace").hidden = true;
+  closePocket();
   $("signin").hidden = false;
   $("key").value = "";
   $("signin-error").hidden = !message;
   $("signin-error").textContent = message || "";
   $("key").focus();
+}
+
+// ------------------------------------------------------------------ agent pocket
+
+function toggleAgent(id) {
+  if (!AGENT_BY_ID.has(id)) return;
+  if (state.pocket.includes(id)) state.pocket = state.pocket.filter((x) => x !== id);
+  else state.pocket = [...state.pocket, id];
+  pocketSave();
+  renderPocketAll();
+  if (state.pocket.length) $("pocket-notice").hidden = true;
+}
+
+function clearPocket() {
+  state.pocket = [];
+  pocketSave();
+  renderPocketAll();
+}
+
+function openPocket(notice) {
+  state.pocketOpen = true;
+  $("pocket-view").hidden = false;
+  $("log").hidden = true;
+  $("composer").hidden = true;
+  $("pocket-toggle").setAttribute("aria-expanded", "true");
+  $("pocket-back").hidden = !state.pocket.length;
+  const box = $("pocket-notice");
+  if (notice) { box.textContent = notice; box.hidden = false; }
+  else box.hidden = true;
+  renderPocketAll();
+}
+
+function closePocket() {
+  state.pocketOpen = false;
+  $("pocket-view").hidden = true;
+  $("log").hidden = false;
+  $("composer").hidden = false;
+  $("pocket-toggle").setAttribute("aria-expanded", "false");
+  autosize();
+}
+
+function renderPocketAll() {
+  const count = state.pocket.length;
+  $("pocket-count").textContent = String(count);
+  $("pocket-cart-count").textContent = `(${count})`;
+  $("pocket-clear").hidden = !count;
+  $("pocket-back").hidden = !count;
+  $("pocket-start").disabled = !count;
+  $("pocket-start-hint").hidden = count > 0;
+  renderPocketFilters();
+  renderPocketGrid();
+  renderPocketCart();
+  renderPocketStrip();
+}
+
+function renderPocketFilters() {
+  const bar = $("pocket-filters");
+  bar.replaceChildren(...POCKET_CATEGORIES.map((cat) =>
+    el("button", {
+      type: "button",
+      class: "filter-pill",
+      role: "tab",
+      "aria-selected": String(state.pocketCategory === cat),
+      text: cat,
+      onclick: () => { state.pocketCategory = cat; renderPocketFilters(); renderPocketGrid(); },
+    })));
+}
+
+function renderPocketGrid() {
+  const list = state.pocketCategory === "All"
+    ? AGENT_CATALOGUE
+    : AGENT_CATALOGUE.filter((a) => a.category === state.pocketCategory);
+  $("agent-grid").replaceChildren(...list.map((agent) => {
+    const added = state.pocket.includes(agent.id);
+    return el("article", { class: `agent-card${added ? " in-pocket" : ""}`, "data-agent": agent.id },
+      el("div", { class: "agent-card-top" },
+        el("span", { class: "agent-code", text: agent.code }),
+        el("span", { class: "agent-cat", text: agent.category })),
+      el("h3", { text: agent.name }),
+      el("p", { class: "agent-role", text: agent.role }),
+      el("ul", { class: "agent-features" }, ...agent.features.map((f) => el("li", { text: f }))),
+      el("div", { class: "agent-caps" }, ...agent.capabilities.map((c) => el("span", { class: "cap-tag", text: c }))),
+      el("button", {
+        type: "button",
+        class: "btn small",
+        "aria-pressed": String(added),
+        text: added ? "✓ In pocket (remove)" : "+ Add to pocket",
+        onclick: () => toggleAgent(agent.id),
+      }));
+  }));
+}
+
+function renderPocketCart() {
+  const selected = state.pocket.map((id) => AGENT_BY_ID.get(id)).filter(Boolean);
+  $("pocket-cart-empty").hidden = selected.length > 0;
+  $("pocket-cart-list").replaceChildren(...selected.map((agent) =>
+    el("li", { class: "pocket-cart-item" },
+      el("span", { class: "code", text: agent.code }),
+      el("div", { class: "info" },
+        el("b", { text: agent.name }),
+        el("span", { text: agent.category })),
+      el("button", {
+        type: "button",
+        title: `Remove ${agent.name}`,
+        "aria-label": `Remove ${agent.name} from pocket`,
+        text: "×",
+        onclick: () => toggleAgent(agent.id),
+      }))));
+  const caps = [...new Set(selected.flatMap((a) => a.capabilities))];
+  $("pocket-caps-box").hidden = !caps.length;
+  $("pocket-caps").replaceChildren(...caps.map((c) => el("span", { class: "cap-tag", text: c })));
+}
+
+function renderPocketStrip() {
+  const strip = $("pocket-strip");
+  const selected = state.pocket.map((id) => AGENT_BY_ID.get(id)).filter(Boolean);
+  if (!selected.length) {
+    strip.replaceChildren(
+      el("span", { class: "pocket-strip-empty", text: "No agents in pocket yet." }),
+      el("button", { type: "button", class: "btn small pocket-strip-edit", text: "Open Agent Pocket", onclick: () => openPocket() }));
+    return;
+  }
+  strip.replaceChildren(
+    el("span", { class: "pocket-strip-label", text: "Pocket:" }),
+    ...selected.map((agent) =>
+      el("span", { class: "pocket-pill" },
+        agent.name,
+        el("button", {
+          type: "button",
+          title: `Remove ${agent.name}`,
+          "aria-label": `Remove ${agent.name} from pocket`,
+          text: "×",
+          onclick: () => toggleAgent(agent.id),
+        }))),
+    el("button", { type: "button", class: "btn small quiet pocket-strip-edit", text: "+ Edit pocket", onclick: () => openPocket() }));
 }
 
 // ------------------------------------------------------------------ files
@@ -240,15 +478,18 @@ async function attach(file) {
 
 // ------------------------------------------------------------------ turns and the rail
 
-function addTurn(text, files) {
+function addTurn(text, files, agents = []) {
   $("empty")?.remove();
   $("rail-empty").hidden = true;
   const n = ++state.turns;
   const id = `turn-${n}`;
+  const metaParts = [];
+  if (agents.length) metaParts.push(`With agents: ${agents.map((a) => a.name).join(", ")}`);
+  if (files.length) metaParts.push(`With ${files.join(", ")}`);
   const question = el("header", { class: "question" },
     el("span", { class: "n", text: String(n).padStart(2, "0") }),
     el("p", { text }),
-    files.length ? el("span", { class: "files", text: `With ${files.join(", ")}` }) : null);
+    metaParts.length ? el("span", { class: "files", text: metaParts.join(" · ") }) : null);
   const reply = el("div", { class: "reply" });
   const article = el("article", { class: "turn", id, "aria-label": `Question ${n}` }, question, reply);
   $("log").append(article);
@@ -1197,11 +1438,18 @@ function progressView(turn, first = "Planning") {
 }
 
 async function send(text) {
+  if (!state.pocket.length) {
+    $("text").value = text;
+    autosize();
+    openPocket("Add at least one agent to your pocket before starting a workflow.");
+    return;
+  }
+  const agents = state.pocket.map((id) => AGENT_BY_ID.get(id)).filter(Boolean);
   // Attachments go with this message only, so later, unrelated messages don't carry them.
   const files = [...state.attached];
   state.attached = [];
   $("chips").replaceChildren();
-  const turn = addTurn(text, files);
+  const turn = addTurn(text, files, agents);
   const view = progressView(turn);
   $("send").disabled = true;
   try {
@@ -1272,8 +1520,16 @@ document.addEventListener("DOMContentLoaded", async () => {
     if (message) { $("signin-error").textContent = message; $("signin-error").hidden = false; }
   });
   $("signout").addEventListener("click", () => signOut());
-  $("new-conversation").addEventListener("click", newConversation);
-  $("new-conversation-top").addEventListener("click", newConversation);
+  $("pocket-toggle").addEventListener("click", () => (state.pocketOpen ? closePocket() : openPocket()));
+  $("pocket-back").addEventListener("click", () => closePocket());
+  $("pocket-clear").addEventListener("click", () => clearPocket());
+  $("pocket-start").addEventListener("click", () => {
+    if (!state.pocket.length) return;
+    closePocket();
+    $("text").focus();
+  });
+  $("new-conversation").addEventListener("click", () => { closePocket(); newConversation(); });
+  $("new-conversation-top").addEventListener("click", () => { closePocket(); newConversation(); });
   $("attach").addEventListener("click", () => $("file").click());
   for (const radio of document.querySelectorAll('input[name="mode"]')) radio.addEventListener("change", () => { applyMode(); $("text").focus(); });
   $("file").addEventListener("change", (ev) => { for (const f of ev.target.files) attach(f); ev.target.value = ""; });
@@ -1290,6 +1546,15 @@ document.addEventListener("DOMContentLoaded", async () => {
     send(text);
   });
 
+  async function devAutoSignIn() {
+    try {
+      const res = await fetch("/auth/dev-session");
+      if (!res.ok) return false;
+      const data = await res.json();
+      return Boolean(data && data.api_key && await signIn(data.api_key));
+    } catch { return false; }
+  }
+
   const saved = storeGet();
-  if (!(saved && await signIn(saved).catch(() => false))) signOut();
+  if (!(saved && await signIn(saved).catch(() => false)) && !(await devAutoSignIn())) signOut();
 });
